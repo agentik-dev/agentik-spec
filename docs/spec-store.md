@@ -123,7 +123,8 @@ or a store the lint refuses before a write.
   `spec/` or `spec/proposed/` and each `spec` of the log. Its `## Statements` holds one
   placeholder line to replace. `propose --renumber N` gives draft N the next number, with its
   file name, its `spec` key, its heading and each id it adds; it runs after a merge brought
-  in another draft of the same number. A draft is written in any checkout.
+  in another draft of the same number, and only in the main working tree, on the branch
+  `SPEC.md` names, as `accept` does. A draft is written in any checkout.
 - `agentik spec accept N [N ...] --source S` accepts the drafts, all or none, each checked
   against the state the ones before it leave. It runs only in the main working tree, on the
   branch `SPEC.md`'s front matter names (`branch:`, `main` where absent), under the lock, after

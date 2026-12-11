@@ -105,7 +105,8 @@ DETAIL = {
         "makes one: SPEC.md and the merge line of spec/log.jsonl in .gitattributes; a",
         "checkout whose ledger folder holds records is refused, for a later adopt.",
         "--renumber N gives draft N the next number, its statement ids with it. It runs",
-        "in any checkout, under the store's lock.",
+        "only in the main working tree, on the branch SPEC.md names (main where absent),",
+        "under the store's lock; a draft is written in any checkout.",
     ),
     "accept": (
         "usage: agentik spec accept N [N ...] --source S [--repo DIR]",

@@ -648,6 +648,7 @@ def cmd_propose(store, opts, out, err):
 
 def _renumber(store, number, out, err):
     verb = "propose --renumber"
+    main_tree_only(store, verb)
     with held(store, "propose", err):
         draft = draft_of(store, number, verb)
         if draft is None:

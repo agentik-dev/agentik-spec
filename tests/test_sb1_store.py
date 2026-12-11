@@ -543,6 +543,24 @@ class TheCheckouts(Temp):
                                                     "0003-from-the-side.md")))
         self.assertEqual(self.run_tool("accept", "2", "--preview", cwd=linked).returncode, 0)
 
+    def test_renumber_is_refused_in_a_linked_worktree(self):
+        linked = os.path.join(self.tmp, "linked")
+        self.git(self.repo, "worktree", "add", "-q", "-b", "side", linked)
+        p = self.run_tool("propose", "--title", "W", "--area", "Transport", cwd=linked)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(os.path.exists(os.path.join(linked, "spec", "proposed", "0003-w.md")))
+        for title in ("m3", "m4", "m5"):
+            self.ok("propose", "--title", title, "--area", "Transport")
+        main, side = self.listing(), self.listing(linked)
+        p = self.run_tool("propose", "--renumber", "3", cwd=linked)
+        self.assertEqual(p.returncode, 2, p.stdout)
+        self.assertEqual(p.stderr.decode("utf-8"),
+                         "propose --renumber: this checkout is a linked worktree on branch side, "
+                         "and propose --renumber runs only in the main working tree on branch "
+                         "main; nothing written\n")
+        self.assertEqual(self.listing(), main)
+        self.assertEqual(self.listing(linked), side)
+
     def test_another_branch_and_a_detached_head(self):
         self.git(self.repo, "checkout", "-q", "-b", "side")
         self.refused(["accept", "2", "--source", SOURCE], 2,
