@@ -105,8 +105,13 @@ class TheFixture(Checkout):
                   b'"format":"agentik.spec-proposal/1","id":"%s","key":"loans","revision":2}\n'
                   % (as_, id_) for id_, as_ in ((b"P1", b"R3.5"), (b"P2", b"R6.2"))]
         self.assertEqual(self.read(self.plog), records + b"".join(closes))
-        self.assertEqual(self.check(0, "loans", "--statements", LISTS[0], "--statements",
-                                    LISTS[1]), SPARE + CLOSING)
+        # each id of a closed proposal is owed until a line at the close's revision
+        self.assertEqual(self.check(1, "loans", "--statements", LISTS[0], "--statements",
+                                    LISTS[1]),
+                         "allocation: loans: R3.5: owed since revision 2: P1 closed taken\n"
+                         "allocation: loans: R6.2: owed since revision 2: P2 closed taken\n"
+                         + SPARE + CLOSING.replace("2 to a proposal", "0 to a proposal")
+                         .replace("0 owed", "2 owed"))
 
     def test_the_shape_two_proposals_a_held_quality_and_statements_serving_two_ids(self):
         _data, lines = fixture_lines()
