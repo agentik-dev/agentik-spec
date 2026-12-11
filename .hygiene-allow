@@ -21,7 +21,9 @@ plugin/lib/spec/cli.py: sibling  # adopt's help names the ledger tool's command 
 docs/spec-adopt.md: sibling  # the adopt page names the export's schema and the ledger tool's command that writes it
 tests/fixtures/export-nine-adrs.json: sibling  # a fixture export carries the export's schema string
 tests/fixtures/export-one-milestone.json: sibling  # a fixture export carries the export's schema string
+tests/fixtures/export-converted-prose.json: sibling  # a fixture export carries the export's schema string
 tests/test_sb3_adopt.py: sibling  # the tests write exports with the schema string and read adopt's refusal that names it
 tests/test_sb3_carried.py: sibling  # the carried tests write exports with the schema string
+tests/test_fx2_adopt_converted_prose.py: sibling  # the tests write an export with the schema string
 tests/sb2_fixture.py: sibling  # an earlier commit of this file named the ledger's generated view in a list of files a test guards
 plugin/lib/spec/vocab.py: sibling  # the two environment variables that switch the vocabulary search off, as the ledger tool names them
