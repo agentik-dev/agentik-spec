@@ -134,3 +134,159 @@ A refusal of exit 1 prints one line for each refused id, `allocation: <key>: <id
 with `--json`, the object above with `written` false, `lines` and `same` empty, and `refused`
 (each `id` with its `reason`). A refusal of exit 2 prints one line on stderr; with `--json`,
 also the error object on stdout, as the intake's. A refused run leaves every file as it was.
+
+## The due revision
+
+Each sentence and each quality of the last revision taken in has a due revision: the newest
+revision at which the intake's delta classed it `added`, `reworded`, `group changed` or
+`released`. The delta is the intake's own ([The delta](requirements-1.md#the-delta)), worked
+again over the intake log one line after another, so an id added at revision 1 and unchanged
+since is due at 1, and one reworded at 3 is due at 3. A question that holds an id and is
+answered later releases it: it is due again at the revision that answered the question.
+
+An id is accounted for when a line for it has its due revision or a later one; the newest such
+line is its line in force. A line below the due revision is history, and so is a line for an id
+the file no longer holds, removed by its own line under `## Removed` or by its group's. A goal
+and a non-goal take no line. An id that an open question of the last revision names, itself or
+by its group, is held, whatever its lines say.
+
+So a requirement that changes is owed until a line at the new revision sends it somewhere. Where
+the statements still serve it, that line names the same statements, and nothing else is written.
+
+## The check
+
+```
+agentik spec allocation --check [<key>] [--statements FILE]... [--json]
+```
+
+The check reads and never writes. It finds the records holder from the working folder, as the
+writer does, and checks `<key>`, or with no key each key of the holder that has an intake log,
+in name order; with no `requirements/` folder it prints nothing and exits 0. Each `FILE` holds
+one object of `agentik spec statements --json` (schema `agentik.spec.statements/1`), run in the
+repo whose statements it lists, with or without `--all`; `-` is standard input, read once. With
+no `--statements`, the working checkout's own spec store is read, where it has one. A statement
+in a line is `<repo>/<N.K>`, and `<repo>` is the `repo` value of that object.
+
+Each id that is not held has one of three findings, each one line on stdout that names the key
+and the id; any finding is exit 1:
+
+| finding | when |
+|---|---|
+| `allocation: <key>: <id>: owed since revision <n>` | no line accounts for the id |
+| `allocation: <key>: <id>: not in force: <repo>/<N.K>, <what took its place>` | its line in force names a statement its repo's list lacks; under `--all` the list's `removed` says what took its place (`reworded as`, `replaced by`, or `retired by spec record <n>`), else the line says `not in <repo>'s list` |
+| `allocation: <key>: <id>: unread: <repo>/<N.K>, no list of <repo> given` | its line in force names a statement of a repo with no list |
+
+A line in force to a deferral or to a proposal accounts for its id. A line of choices alone
+accounts for its id and is counted apart; a choice is not checked, since no list of the choices
+in force is read yet.
+
+The check then lists, whatever its exit, each spec record of the lists given with statements
+that no line in force of any key of the holder names, one line a record, by repo and number:
+
+```
+unallocated: <repo>/<N>: <repo>/<N.K> ...
+```
+
+and ends with one line a key, its last revision and how many ids are in each state:
+
+```
+allocation: <key> revision <n>: <a> allocated, <c> by choices alone, <d> deferred, <p> to a proposal, <h> held, <o> owed
+```
+
+`--json` prints one object, schema `agentik.spec.allocation/1`: `schema`, `ok`, `tool`, `keys`
+(each `key` with its `revision`, its `counts` by state, and its `ids` in file order, each with
+`id`, `due`, `state` (`allocated`, `choices`, `deferred`, `proposal`, `held` or `owed`), `line`,
+the line in force as an object or null, and `held`, the questions that hold it), `lists` (the
+repos read), `findings` (each `key`, `id`, `finding`, `statement` and `said`, the plain line's
+words) and `unallocated` (each `repo`, `record` and `statements`).
+
+| exit | when |
+|---|---|
+| 0 | no finding |
+| 1 | a finding: an id owed, a statement not in force, or a statement unread |
+| 2 | a bad argument, a second key, `-` twice, or two lists of one repo; a key that is no key, has no folder or no intake log; no git checkout; a log the reader refuses; a list that cannot be read, is not JSON, or is no `agentik.spec.statements/1` object |
+
+Exit 2 prints one line on stderr; with `--json`, also the error object on stdout.
+
+## A worked example of three revisions
+
+The key is `queue`, from [examples/queue.md](examples/queue.md); its statements are in a made-up
+repo, `queue-runner`, whose list `runner.json` is `agentik spec statements --json --all` run
+there. At first it holds 4.1, 4.2 and 4.3 of spec record 4 and 5.1 of spec record 5.
+
+Revision 1 is the example file as it stands; its open question holds Q1:
+
+```
+$ agentik spec allocation queue R12.1 R12.2 --to queue-runner/4.1
+allocation: queue revision 1: R12.1 R12.2 appended to requirements/queue/allocation.jsonl
+$ agentik spec allocation queue R12.3 --to queue-runner/4.2 --to queue-runner/4.3
+allocation: queue revision 1: R12.3 appended to requirements/queue/allocation.jsonl
+$ agentik spec allocation --check queue --statements runner.json
+unallocated: queue-runner/5: queue-runner/5.1
+allocation: queue revision 1: 3 allocated, 0 by choices alone, 0 deferred, 0 to a proposal, 1 held, 0 owed
+```
+
+Revision 2 rewords R12.1, adds R12.4 and answers the question on Q1. The three are owed; R12.1's
+line goes on naming the same statement, and Q1 is deferred:
+
+```
+$ agentik spec allocation --check queue --statements runner.json
+allocation: queue: R12.1: owed since revision 2
+allocation: queue: R12.4: owed since revision 2
+allocation: queue: Q1: owed since revision 2
+unallocated: queue-runner/5: queue-runner/5.1
+allocation: queue revision 2: 2 allocated, 0 by choices alone, 0 deferred, 0 to a proposal, 0 held, 3 owed
+$ agentik spec allocation queue R12.1 --to queue-runner/4.1
+allocation: queue revision 2: R12.1 appended to requirements/queue/allocation.jsonl
+$ agentik spec allocation queue R12.4 --to queue-runner/5.1
+allocation: queue revision 2: R12.4 appended to requirements/queue/allocation.jsonl
+$ agentik spec allocation queue Q1 --defer "measured once the queue's log keeps a week"
+allocation: queue revision 2: Q1 appended to requirements/queue/allocation.jsonl
+$ agentik spec allocation --check queue --statements runner.json
+allocation: queue revision 2: 4 allocated, 0 by choices alone, 1 deferred, 0 to a proposal, 0 held, 0 owed
+```
+
+Revision 3 changes the numbers of R12's example, which changes R12's digest, so each of its
+sentences is owed again (`group changed`); the lines of revision 2 are history, and the list's
+statements are named by no line in force. Q1, unchanged, is still accounted for by its deferral.
+Meanwhile `queue-runner` accepted spec record 6, which rewords 4.2 as 6.1, and `runner.json` is
+made again. The lines at revision 3 name the same statements as before, and the check finds the
+one that left its list; a new line names its successor:
+
+```
+$ agentik spec allocation --check queue --statements runner.json
+allocation: queue: R12.1: owed since revision 3
+allocation: queue: R12.2: owed since revision 3
+allocation: queue: R12.3: owed since revision 3
+allocation: queue: R12.4: owed since revision 3
+unallocated: queue-runner/4: queue-runner/4.1 queue-runner/4.3
+unallocated: queue-runner/5: queue-runner/5.1
+unallocated: queue-runner/6: queue-runner/6.1
+allocation: queue revision 3: 0 allocated, 0 by choices alone, 1 deferred, 0 to a proposal, 0 held, 4 owed
+$ agentik spec allocation queue R12.1 R12.2 --to queue-runner/4.1
+allocation: queue revision 3: R12.1 R12.2 appended to requirements/queue/allocation.jsonl
+$ agentik spec allocation queue R12.3 --to queue-runner/4.2 --to queue-runner/4.3
+allocation: queue revision 3: R12.3 appended to requirements/queue/allocation.jsonl
+$ agentik spec allocation queue R12.4 --to queue-runner/5.1
+allocation: queue revision 3: R12.4 appended to requirements/queue/allocation.jsonl
+$ agentik spec allocation --check queue --statements runner.json
+allocation: queue: R12.3: not in force: queue-runner/4.2, reworded as queue-runner/6.1
+unallocated: queue-runner/6: queue-runner/6.1
+allocation: queue revision 3: 4 allocated, 0 by choices alone, 1 deferred, 0 to a proposal, 0 held, 0 owed
+$ agentik spec allocation queue R12.3 --to queue-runner/6.1 --to queue-runner/4.3
+allocation: queue revision 3: R12.3 appended to requirements/queue/allocation.jsonl
+$ agentik spec allocation --check queue --statements runner.json
+allocation: queue revision 3: 4 allocated, 0 by choices alone, 1 deferred, 0 to a proposal, 0 held, 0 owed
+```
+
+The second, the fourth and the fifth check exit 1, each for its findings; the others exit 0.
+
+## Not built yet
+
+- A line to a proposal is read and accounts for its id, but nothing writes one: the writer's
+  `--proposal`, the proposals file and the command that raises one are a later release's, and so
+  is an id owed again when its proposal closes.
+- The states of an id beyond the check's counts (`question`, `diverged`, `suspect`,
+  `contradicted`, `specified`, `proven`) and the generated status page.
+- A check of the choices a line names, and `accept` running this check first: `accept` still
+  says the check is not built in this version.
