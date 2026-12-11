@@ -180,8 +180,6 @@ def parse_args(argv):
             raise Refusal("status takes no word `%s`; agentik spec status --help" % word)
         else:
             raise Refusal("status takes no such word; agentik spec status --help")
-    if not check:
-        raise Refusal("status needs --check, the one form built: agentik spec status --check")
     return as_json
 
 

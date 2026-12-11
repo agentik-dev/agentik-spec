@@ -13,6 +13,16 @@ each time and never stored.
 for an intake ([requirements-1.md](requirements-1.md#revisions-that-wait-status---check)).
 `--check` beside a key, `--statements` or `--write` is exit 2.
 
+A usage error is exit 2 and one line on standard error, `status: ` and its words, with the
+error object on standard output under `--json`: two keys (`status takes one key or none`);
+`--json` beside `--write` (`--json and --write are two forms; give one`); an option it does
+not know (``no option `X` ``); `--statements` with no value, in the words `allocation --check`
+has; `--statements -` twice (`--statements - reads standard input once, and it is given
+twice`); in the `--check` form any other word (``status takes no word `X` ``, or `status takes
+no such word` where the word is not plain). A key with no intake log is ``key `<key>` has no
+intake log <path>``, and a working checkout's own store that its reader refuses, where no
+`--statements` is given, is `the working checkout's spec store cannot be read: <why>`.
+
 ## The inputs
 
 `status` finds the records holder from the working folder, as `allocation --check` does, and

@@ -8,6 +8,7 @@ configuration switched off.
 
 import json
 import os
+import re
 import shlex
 import shutil
 
@@ -52,6 +53,32 @@ class ThePage(Checkout):
                       "status: wrote requirements/<key>/STATUS.md", "agentik.spec-status/1",
                       "agentik.spec.status/1", "`stale`", "## Not"):
             self.assertIn(words, text)
+
+    def test_the_page_holds_the_fixed_words_of_every_refusal(self):
+        """Each `Refusal(` of the status module, its message's words between the values it
+        names, is on the page, so that a later refusal cannot be left out of it."""
+        import ast
+        with open(os.path.join(ROOT, "plugin", "lib", "spec", "status.py"),
+                  encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        page = " ".join(doc("spec-status.md").split())
+        found = 0
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "Refusal"):
+                continue
+            message = node.args[0]
+            if isinstance(message, ast.BinOp):
+                message = message.left
+            if not (isinstance(message, ast.Constant) and isinstance(message.value, str)):
+                continue
+            words = re.split(r"[;:] agentik spec status --\w+$", message.value)[0]
+            for piece in re.split(r"%[sd]", words):
+                piece = piece.strip(" ;:`(),")
+                if len(piece) > 2:
+                    found += 1
+                    self.assertIn(piece, page, message.value)
+        self.assertGreater(found, 15)
+        self.assertIn("`--results reads with --proof`", doc("spec-store.md"))
 
     def test_the_other_pages_and_the_readme(self):
         self.assertIn("`--proof [--results FILE]...`", doc("spec-store.md"))
