@@ -12,7 +12,18 @@
       "area": "Fines",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/fines.feature",
+            "line": 3,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "till-service",
@@ -22,7 +33,18 @@
       "area": "Fines",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/fines.feature",
+            "line": 7,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "till-service",
@@ -32,7 +54,18 @@
       "area": "Fines",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/fines.feature",
+            "line": 11,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "till-service",
@@ -42,7 +75,18 @@
       "area": "Fines",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/fines.feature",
+            "line": 15,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "till-service",
@@ -52,7 +96,18 @@
       "area": "Fines",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/fines.feature",
+            "line": 19,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "till-service",
@@ -62,7 +117,18 @@
       "area": "Holds",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/holds.feature",
+            "line": 23,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "till-service",
@@ -72,7 +138,18 @@
       "area": "Holds",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "cited",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/holds.feature",
+            "line": 27,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "till-service",
@@ -82,7 +159,18 @@
       "area": "Notices",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/notices.feature",
+            "line": 31,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "till-service",
@@ -92,7 +180,18 @@
       "area": "Notices",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/notices.feature",
+            "line": 35,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "till-service",
@@ -102,7 +201,18 @@
       "area": "Notices",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/notices.feature",
+            "line": 39,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "till-service",
@@ -112,7 +222,18 @@
       "area": "Notices",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/notices.feature",
+            "line": 43,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "till-service",
@@ -122,7 +243,18 @@
       "area": "Totals",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/totals.feature",
+            "line": 47,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "till-service",
@@ -132,7 +264,13 @@
       "area": "Totals",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "uncited",
+        "expected": false,
+        "tests": []
+      }
     }
-  ]
+  ],
+  "results": 1
 }

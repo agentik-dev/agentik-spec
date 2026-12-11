@@ -32,7 +32,7 @@ class Status(Checkout):
         for n in sorted(os.listdir(folder)):
             if n.startswith("statements-"):
                 lists.append(os.path.join(folder, n))
-            else:
+            elif n != "STATUS.md":
                 shutil.copy(os.path.join(folder, n), os.path.join(self.req, "loans", n))
         return lists
 
@@ -119,7 +119,7 @@ class NoKey(Status):
         for i, key in enumerate(("bakery", "loans")):
             one = json.loads(self.status(key, "--json", *with_lists(lists)))
             self.assertEqual(one["keys"], [every["keys"][i]])
-        self.assertEqual(every["unread"], ["counter-app", "till-service"])
+        self.assertEqual(every["unread"], [])
 
     def test_no_list_given_reads_the_checkout_with_no_store(self):
         self.load("specified")

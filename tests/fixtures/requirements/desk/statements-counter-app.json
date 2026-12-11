@@ -12,7 +12,18 @@
       "area": "Loans",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/loans.feature",
+            "line": 3,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -22,7 +33,18 @@
       "area": "Loans",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/loans.feature",
+            "line": 7,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -32,7 +54,18 @@
       "area": "Loans",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/loans.feature",
+            "line": 11,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -42,7 +75,18 @@
       "area": "Loans",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/loans.feature",
+            "line": 15,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -52,7 +96,18 @@
       "area": "Loans",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/loans.feature",
+            "line": 19,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -62,7 +117,18 @@
       "area": "Returns",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/returns.feature",
+            "line": 23,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -72,7 +138,18 @@
       "area": "Returns",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "cited",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/returns.feature",
+            "line": 27,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -82,7 +159,18 @@
       "area": "Returns",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/returns.feature",
+            "line": 31,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -92,7 +180,12 @@
       "area": "Returns",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "uncited",
+        "expected": false,
+        "tests": []
+      }
     },
     {
       "repo": "counter-app",
@@ -102,7 +195,18 @@
       "area": "Holds",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/holds.feature",
+            "line": 39,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -112,7 +216,18 @@
       "area": "Holds",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/holds.feature",
+            "line": 43,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -122,7 +237,18 @@
       "area": "Holds",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/holds.feature",
+            "line": 47,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -132,7 +258,18 @@
       "area": "Holds",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "contradicted",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/holds.feature",
+            "line": 51,
+            "failed": true
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -142,7 +279,18 @@
       "area": "Offline",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/offline.feature",
+            "line": 55,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -152,7 +300,18 @@
       "area": "Offline",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "proven",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/offline.feature",
+            "line": 59,
+            "failed": false
+          }
+        ]
+      }
     },
     {
       "repo": "counter-app",
@@ -162,8 +321,20 @@
       "area": "Loans",
       "adr": null,
       "rewords": [],
-      "replaces": []
+      "replaces": [],
+      "proof": {
+        "state": "pending",
+        "expected": true,
+        "tests": [
+          {
+            "path": "features/loans.feature",
+            "line": 63,
+            "failed": false
+          }
+        ]
+      }
     }
   ],
-  "removed": []
+  "removed": [],
+  "results": 1
 }
