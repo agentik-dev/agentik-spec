@@ -807,9 +807,9 @@ class TheSurface(Temp):
     def test_describe_lists_the_verbs_in_order(self):
         answer = json.loads(self.ok("describe", "--json"))
         self.assertEqual([v["name"] for v in answer["verbs"]],
-                         ["lint", "intake", "status", "allocation", "propose", "accept",
-                          "reject", "statements", "render", "trace", "milestone", "log", "adopt",
-                          "doctor", "describe", "install-cli"])
+                         ["lint", "intake", "status", "allocation", "raise", "propose",
+                          "accept", "reject", "statements", "render", "trace", "milestone", "log",
+                          "adopt", "doctor", "describe", "install-cli"])
         self.assertFalse(any(v["top"] for v in answer["verbs"]))
         for verb in ("propose", "accept", "reject", "statements", "render"):
             with self.subTest(verb=verb):

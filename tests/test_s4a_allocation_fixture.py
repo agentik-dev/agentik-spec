@@ -1,11 +1,11 @@
-"""Packet s4a-allocation, the fixture: `tests/fixtures/requirements/desk/allocation.jsonl` and
-two statements lists beside it, `statements-<repo>.json`, of made-up repos.
+"""Packets s4a-allocation and s4b-raise, the fixture: `tests/fixtures/requirements/desk/`'s
+`allocation.jsonl`, its `proposals.jsonl` and two statements lists beside them,
+`statements-<repo>.json`, of made-up repos.
 
-The writer's commands for each line that is no proposal give the fixture's bytes, after the
-intake of revisions 1 and 2; a line to a proposal is appended as it stands, since the writer of
-such a line is a later row's. `--check` on the fixture exits 0 with the closing line's counts;
-with one line removed it names that id `owed`. Every run is a child process in a temp git
-checkout with a temp home.
+After the intake of revision 1, `raise` gives the proposals log's bytes, and the writer's
+commands for every line, revision 2 taken in where its lines begin, give the allocation's.
+`--check` on the fixture exits 0 with the closing line's counts; with one line removed it names
+that id `owed`. Every run is a child process in a temp git checkout with a temp home.
 """
 
 import json
@@ -14,6 +14,7 @@ import os
 from tests.test_s2_intake import DESK, Checkout, desk
 
 ALLOCATION = os.path.join(DESK, "allocation.jsonl")
+PROPOSALS = os.path.join(DESK, "proposals.jsonl")
 LISTS = [os.path.join(DESK, "statements-counter-app.json"),
          os.path.join(DESK, "statements-till-service.json")]
 CLOSING = ("allocation: loans revision 2: 24 allocated, 0 by choices alone, 1 deferred, "
@@ -30,15 +31,11 @@ def fixture_lines():
 
 def commands(lines):
     """The writer's runs, in order: each run of lines of one revision, date and target as
-    {"step": (revision, date, target), "ids": [...]}, and a line to a proposal alone as
-    {"proposal": line}."""
+    {"step": (revision, date, target), "ids": [...]}."""
     found = []
     for line in lines:
         target = dict((k, line[k]) for k in ("statements", "choices", "deferred", "proposal")
                       if k in line)
-        if "proposal" in target:
-            found.append({"proposal": line})
-            continue
         step = (line["revision"], line["date"], target)
         if found and found[-1].get("step") == step:
             found[-1]["ids"].append(line["id"])
@@ -55,6 +52,19 @@ def argv_of(target):
         argv += ["--choice", value]
     if "deferred" in target:
         argv += ["--defer", target["deferred"]]
+    if "proposal" in target:
+        argv += ["--proposal", target["proposal"]]
+    return argv
+
+
+def raise_argv(record):
+    """The `raise` command of a record of the proposals log."""
+    argv = ["raise", record["key"], "--kind", record["kind"]]
+    for id_ in record["against"]:
+        argv += ["--against", id_]
+    argv += ["--from", record["from"], "--reason", record["reason"]]
+    if record["proposed"] is not None:
+        argv += ["--proposed", record["proposed"]]
     return argv
 
 
@@ -64,6 +74,7 @@ class TheFixture(Checkout):
         from tests.test_s4a_allocation_line import alloc
         self.allocation = alloc()
         self.alog = os.path.join(self.keydir, "allocation.jsonl")
+        self.plog = os.path.join(self.keydir, "proposals.jsonl")
 
     def check(self, code, *argv):
         p = self.run_tool("allocation", "--check", *argv)
@@ -74,14 +85,14 @@ class TheFixture(Checkout):
         data, lines = fixture_lines()
         self.assertEqual(sorted(set(x["revision"] for x in lines)), [1, 2])
         self.taken(desk(1))
+        records = self.read(PROPOSALS)
+        for raw in records.decode("utf-8").split("\n")[:-1]:
+            record = json.loads(raw)
+            p = self.run_tool(*raise_argv(record), AGENTIK_SPEC_DATE=record["date"])
+            self.assertEqual((p.returncode, p.stderr), (0, b""), p.stdout)
+            self.assertIn(" %s appended to " % record["id"], p.stdout.decode("utf-8"))
+        self.assertEqual(self.read(self.plog), records)
         for run in commands(lines):
-            if "proposal" in run:
-                line = run["proposal"]
-                with open(self.alog, "ab") as fh:
-                    fh.write(self.allocation.line_bytes(
-                        "loans", line["id"], line["revision"], line["date"],
-                        {"proposal": line["proposal"]}))
-                continue
             revision, date, target = run["step"]
             if revision == 2 and len(self.allocation.intake.read_log(self.log, "loans")) == 1:
                 self.taken(desk(2))
@@ -89,6 +100,7 @@ class TheFixture(Checkout):
                               AGENTIK_SPEC_DATE=date)
             self.assertEqual((p.returncode, p.stderr), (0, b""), p.stdout)
         self.assertEqual(self.read(self.alog), data)
+        self.assertEqual(self.read(self.plog), records)
         self.assertEqual(self.check(0, "loans", "--statements", LISTS[0], "--statements",
                                     LISTS[1]), SPARE + CLOSING)
 
@@ -96,6 +108,14 @@ class TheFixture(Checkout):
         _data, lines = fixture_lines()
         first = [x for x in lines if x["revision"] == 1]
         self.assertEqual(sorted(x["proposal"] for x in first if "proposal" in x), ["P1", "P2"])
+        from tests.test_s4b_proposals_reader import props
+        p = props()
+        found = p.proposals_of(p.read_log(PROPOSALS, "loans"))
+        self.assertEqual([(x.id, x.record["kind"], x.record["against"], x.close)
+                          for x in found.values()],
+                         [("P%s" % x["proposal"][1:], "question", [x["id"]], None)
+                          for x in first if "proposal" in x])
+        self.assertTrue(all(x.record["proposed"] for x in found.values()))
         self.assertNotIn("Q2", [x["id"] for x in first])
         self.assertEqual([x["id"] for x in lines if x["revision"] == 2], ["R1.4", "R5.2", "Q2"])
         repos = [set(v.split("/")[0] for v in x["statements"]) for x in first
@@ -113,6 +133,7 @@ class TheFixture(Checkout):
         self.taken(desk(2))
         data, _lines = fixture_lines()
         self.write(self.alog, data)
+        self.write(self.plog, self.read(PROPOSALS))
         lists = ["--statements", LISTS[0], "--statements", LISTS[1]]
         self.assertEqual(self.check(0, "loans", *lists), SPARE + CLOSING)
         self.assertEqual(self.check(0, *lists), SPARE + CLOSING)

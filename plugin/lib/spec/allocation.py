@@ -9,6 +9,7 @@ keys sorted, no space, UTF-8 as itself, one newline.
     agentik spec allocation <key> <id>... (--to <repo>/<N.K>)... (--choice <repo>/<N>)...
                             [--dry-run] [--json]
     agentik spec allocation <key> <id>... --defer <reason> [--dry-run] [--json]
+    agentik spec allocation <key> <id>... --proposal P<n> [--dry-run] [--json]
 
 The writer finds the holder from the working folder, as `status --check` does, takes the intake
 log's last revision and the date as the intake reads it, and appends one line for each id in
@@ -45,7 +46,7 @@ FORMS = {"statements": (STATEMENT, "<repo>/<N.K>"), "choices": (CHOICE, "<repo>/
 KNOWN = frozenset(FIELDS + TARGETS)
 TAKES = ("sentence", "quality")
 
-Place = collections.namedtuple("Place", "holder folder keydir intake log")
+Place = collections.namedtuple("Place", "holder folder keydir intake log proposals")
 
 
 # ---- the line ----------------------------------------------------------------------------
@@ -101,16 +102,18 @@ def _values(n, obj, name):
 
 
 # a character a reason never holds: a control (Unicode category Cc: the C0 and C1 controls
-# and DEL, a tab and NEL among them) and the line and paragraph separators
+# and DEL, a tab and NEL among them), a lone surrogate (category Cs: what a byte that is not
+# UTF-8 becomes in an argument) and the line and paragraph separators
 BREAKS = frozenset("\u2028\u2029")
+REFUSED = ("Cc", "Cs")
 
 
 def one_line(text):
     """Whether a deferral's reason is one line of visible text, not empty: no character of
-    category Cc, no U+2028 and no U+2029. A space, a no-break space and a letter outside
+    category Cc or Cs, no U+2028 and no U+2029. A space, a no-break space and a letter outside
     ASCII are text."""
     return isinstance(text, str) and bool(text.strip()) and not any(
-        c in BREAKS or unicodedata.category(c) == "Cc" for c in text)
+        c in BREAKS or unicodedata.category(c) in REFUSED for c in text)
 
 
 def _fault(n, obj, key, before):
@@ -225,9 +228,10 @@ def place_of(start, key, holder=None):
     folder = os.path.join(holder, "requirements")
     keydir = os.path.join(folder, key)
     place = Place(holder, folder, keydir, os.path.join(keydir, "intake.jsonl"),
-                  os.path.join(keydir, LOG))
+                  os.path.join(keydir, LOG), os.path.join(keydir, "proposals.jsonl"))
     for what, where in (("the folder", keydir), ("the intake log", place.intake),
-                        ("the allocation log", place.log)):
+                        ("the allocation log", place.log),
+                        ("the proposals log", place.proposals)):
         if os.path.lexists(where) and not within(folder, where):
             raise Refusal("%s %s leads out of %s through a link"
                           % (what, reqlint.shown(where, None), reqlint.shown(folder, None)),
@@ -257,6 +261,7 @@ def _value(argv, i, word, name):
 def parse_write(argv):
     """(key, ids, target, dry, as_json); a Refusal for a usage error."""
     words, to, choices, defer, dry, as_json = [], [], [], None, False, False
+    proposal = None
     i = 0
     while i < len(argv):
         word = argv[i]
@@ -265,9 +270,11 @@ def parse_write(argv):
             dry, i = True, i + 1
         elif word == "--json" and not as_json:
             as_json, i = True, i + 1
-        elif name == "--proposal":
-            raise Refusal("--proposal is not built in this version: a line to a proposal is "
-                          "read, not written; agentik spec allocation --help")
+        elif name == "--proposal" and proposal is None:
+            proposal, i = _value(argv, i, word, name)
+            if not PROPOSAL.match(proposal):
+                raise Refusal("--proposal `%s` is not of the form P<n>; agentik spec allocation "
+                              "--help" % reqlint.shown(proposal))
         elif name in ("--to", "--choice"):
             value, i = _value(argv, i, word, name)
             listed, (form, shape) = ((to, FORMS["statements"]) if name == "--to"
@@ -282,7 +289,8 @@ def parse_write(argv):
             defer, i = _value(argv, i, word, name)
             if not one_line(defer):
                 raise Refusal("--defer takes a reason of one line, not empty, with no control "
-                              "character and no line or paragraph separator")
+                              "character, no byte that is not UTF-8 and no line or paragraph "
+                              "separator")
         elif word.startswith("-") and word != "-":
             raise Refusal("no option `%s` here; agentik spec allocation --help"
                           % reqlint.shown(word))
@@ -293,12 +301,17 @@ def parse_write(argv):
         raise Refusal("name a key and one or more ids; agentik spec allocation --help")
     if len(words) < 2:
         raise Refusal("name one or more ids after the key; agentik spec allocation --help")
+    if proposal is not None and (to or choices or defer is not None):
+        raise Refusal("--proposal takes the place of --to, --choice and --defer, never beside "
+                      "them")
     if defer is not None and (to or choices):
         raise Refusal("--defer takes the place of --to and --choice, never beside them")
-    if defer is None and not (to or choices):
-        raise Refusal("give a target: --to <repo>/<N.K>, --choice <repo>/<N> or --defer "
-                      "<reason>; agentik spec allocation --help")
+    if defer is None and proposal is None and not (to or choices):
+        raise Refusal("give a target: --to <repo>/<N.K>, --choice <repo>/<N>, --defer "
+                      "<reason> or --proposal P<n>; agentik spec allocation --help")
     target = {"deferred": defer} if defer is not None else {}
+    if proposal is not None:
+        target["proposal"] = proposal
     if to:
         target["statements"] = to
     if choices:
@@ -353,23 +366,43 @@ def refusal_of(id_, history, gone):
     return None
 
 
+def proposal_refusal(id_, number, known):
+    """Why a line for `id_` to the proposal `number` is refused, of the proposals `known`
+    (`proposals.proposals_of`), or None: the log lacks it, it is closed, or it does not name
+    the id."""
+    found = known.get(number)
+    if found is None:
+        return "%s is not in the proposals log" % number
+    if found.close is not None:
+        return "%s is closed (%s)" % (number, found.close["closed"])
+    if id_ not in found.record["against"]:
+        return "%s does not name it" % number
+    return None
+
+
 def append(path, data):
     """`data` appended to the log in one write, or the log left as it was. A log whose last
     line has no newline is never appended to."""
     fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
     try:
-        size = os.fstat(fd).st_size
-        if size and os.pread(fd, 1, size - 1) != b"\n":
-            raise OSError("the log's last line has no newline at its end")
-        try:
-            if os.write(fd, data) != len(data):
-                raise OSError("the lines were written short")
-            os.fsync(fd)
-        except BaseException:
-            os.ftruncate(fd, size)
-            raise
+        append_to(fd, data)
     finally:
         os.close(fd)
+
+
+def append_to(fd, data):
+    """`data` appended to the log open at `fd` (read and write, append) in one write and
+    synced, or the log cut back to its size before; the caller closes `fd`."""
+    size = os.fstat(fd).st_size
+    if size and os.pread(fd, 1, size - 1) != b"\n":
+        raise OSError("the log's last line has no newline at its end")
+    try:
+        if os.write(fd, data) != len(data):
+            raise OSError("the lines were written short")
+        os.fsync(fd)
+    except BaseException:
+        os.ftruncate(fd, size)
+        raise
 
 
 def _answer(key, revision, written, log, lines, same):
@@ -393,6 +426,11 @@ def run_write(argv, env):
                       % (key, lines[-1]["revision"], revision), "bad_log")
     gone = removed_at(history)
     refused = [(id_, refusal_of(id_, history, gone)) for id_ in ids]
+    if "proposal" in target:
+        from . import proposals
+        known = proposals.proposals_at(place, key)
+        refused = [(id_, why or proposal_refusal(id_, target["proposal"], known))
+                   for id_, why in refused]
     refused = [(id_, why) for id_, why in refused if why]
     if refused:
         if as_json:
@@ -531,10 +569,10 @@ def parse_check(argv):
 
 def _by_form(by):
     """Whether a `removed` entry's `by` is of the schema's form: its `record`, its `kind` and
-    the `statement` that took its place, or null."""
+    the `statement` that took its place, a string or null, each key present."""
     return isinstance(by, dict) and type(by.get("record")) is int \
-        and by.get("kind") in KINDS \
-        and (by.get("statement") is None or isinstance(by["statement"], str))
+        and by.get("kind") in KINDS and "statement" in by \
+        and (by["statement"] is None or isinstance(by["statement"], str))
 
 
 def _list_of(name, data):
@@ -619,8 +657,9 @@ def _gone_why(value, removed):
     return "%s, retired by spec record %d" % (value, by["record"])
 
 
-def check_key(key, items, lists):
-    """The findings of one key's ids: (id, finding, statement, said) in the ids' order."""
+def check_key(key, items, lists, known=None):
+    """The findings of one key's ids: (id, finding, statement, said) in the ids' order;
+    `known` is the key's proposals (`proposals.proposals_of`), where they are read."""
     findings = []
     for item in items:
         if item.held:
@@ -628,6 +667,15 @@ def check_key(key, items, lists):
         if item.line is None:
             findings.append((item.id, "owed", None, "owed since revision %d" % item.due))
             continue
+        number = item.line.get("proposal")
+        if number is not None and known is not None:
+            found = known.get(number)
+            if found is None:
+                findings.append((item.id, "no proposal", None,
+                                 "no proposal: %s, not in the proposals log" % number))
+            elif item.id not in found.record["against"]:
+                findings.append((item.id, "no proposal", None,
+                                 "no proposal: %s does not name %s" % (number, item.id)))
         for value in item.line.get("statements", []):
             repo, number = value.split("/", 1)
             if repo not in lists:
@@ -665,6 +713,7 @@ def run_check(argv, env, stdin):
         keys = [key]
     else:
         keys = keys_of(holder)
+    from . import proposals
     lists = read_lists(files, stdin) if keys else {}
     report, findings, named = [], [], set()
     # the findings and the closing lines are the checked keys'; the statements named are
@@ -677,13 +726,14 @@ def run_check(argv, env, stdin):
             if item.line is not None:
                 named.update(item.line.get("statements", []))
         if k in keys:
-            report.append((k, history[-1]["revision"] if history else None, items))
-            findings.extend((k,) + f for f in check_key(k, items, lists))
+            known = proposals.proposals_at(place, k)
+            report.append((k, history[-1]["revision"] if history else None, items, known))
+            findings.extend((k,) + f for f in check_key(k, items, lists, known))
     spare = unallocated(lists, named)
     code = 1 if findings else 0
     if as_json:
         keys_json = []
-        for k, revision, items in report:
+        for k, revision, items, known in report:
             counts = collections.OrderedDict((s, 0) for s, _ in STATES)
             ids = []
             for item in items:
@@ -691,7 +741,10 @@ def run_check(argv, env, stdin):
                 counts[state] += 1
                 ids.append({"id": item.id, "due": item.due, "state": state,
                             "line": item.line, "held": item.held})
-            keys_json.append({"key": k, "revision": revision, "counts": counts, "ids": ids})
+            keys_json.append({"key": k, "revision": revision, "counts": counts, "ids": ids,
+                              "proposals": [{"id": p.id, "kind": p.record["kind"],
+                                             "against": p.record["against"]}
+                                            for p in known.values() if p.close is None]})
         obj = {"schema": CHECK_SCHEMA, "ok": True, "tool": "spec", "keys": keys_json,
                "lists": sorted(lists),
                "findings": [{"key": k, "id": i, "finding": f, "statement": s, "said": said}
@@ -701,7 +754,7 @@ def run_check(argv, env, stdin):
         return code, json.dumps(obj, ensure_ascii=True) + "\n"
     out = ["allocation: %s: %s: %s" % (k, i, said) for k, i, _f, _s, said in findings]
     out.extend("unallocated: %s/%d: %s" % (r, n, " ".join(v)) for r, n, v in spare)
-    for k, revision, items in report:
+    for k, revision, items, _known in report:
         counts = collections.Counter(state_of(item) for item in items)
         out.append("allocation: %s revision %s: %s" % (k, revision, ", ".join(
             "%d %s" % (counts[s], words) for s, words in STATES)))
