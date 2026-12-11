@@ -4,7 +4,8 @@
     agentik-spec lint <file> [--history <log>] [--json]
     agentik-spec intake <file> [--dry-run] [--json]
     agentik-spec status --check [--json]
-    agentik-spec propose --title T --area A [--adr N] | --renumber N [--repo DIR]
+    agentik-spec propose --title T --area A [--adr N] [--statement S ...] [--retires A.B ...]
+                 | --renumber N [--repo DIR]
     agentik-spec accept N [N ...] --source S | --preview [--repo DIR]
     agentik-spec reject N --reason R [--repo DIR]
     agentik-spec statements --json [--all] [--repo DIR]
@@ -46,7 +47,7 @@ VERBS = (
     ("lint", "Check a requirements file's form."),
     ("intake", "Take a ready revision of a requirements file in."),
     ("status", "Show the revisions that wait for an intake."),
-    ("propose", "Write a draft spec record."),
+    ("propose", "Write a draft spec record, its lines given by --statement and --retires."),
     ("accept", "Accept draft spec records into the spec store."),
     ("reject", "Reject a draft spec record, its number kept."),
     ("statements", "Print the statements in force as JSON."),
@@ -65,6 +66,7 @@ EXITS = (
     "exit codes:",
     "  0  done (warnings pass)",
     "  1  lint: a finding refused; intake, accept, reject, milestone accept: refused;",
+    "     propose: a draft the check refuses;",
     "     render --check: a problem; trace --lint: a refused file or tag; log",
     "     --milestone: a milestone accepted twice; doctor: a check failed",
     "     adopt: a difference between the export and what would be written",
@@ -109,6 +111,7 @@ DETAIL = {
     ),
     "propose": (
         "usage: agentik spec propose --title T --area A [--adr N] [--repo DIR]",
+        "           [--statement S ...] [--retires A.B ...]",
         "       agentik spec propose --renumber N [--repo DIR]",
         "",
         "Writes a draft spec record spec/proposed/NNNN-<slug>.md under the next number,",
@@ -116,6 +119,13 @@ DETAIL = {
         "line under ## Statements to replace. Where the checkout holds no spec store it",
         "makes one: SPEC.md and the merge line of spec/log.jsonl in .gitattributes; a",
         "checkout whose ledger folder holds records is refused: it starts by adopt.",
+        "--statement S and --retires A.B, each any number of times, write the lines in",
+        "place of the placeholder: - N.K S, K from 1 in the order given, its (rewords",
+        "A.B) or (replaces A.B) inside S at its end, then - retires A.B, which may end",
+        "(unbuilt). Each value is made one line; an empty one or one with a control",
+        "character is exit 2. The draft is then checked as accept checks it, retired",
+        "terms of .agentik/vocabulary.yaml with it: a refusal is exit 1 and writes",
+        "nothing, a warning goes to stderr.",
         "--renumber N gives draft N the next number, its statement ids with it. It runs",
         "only in the main working tree, on the branch SPEC.md names (main where absent),",
         "under the store's lock; a draft is written in any checkout.",
