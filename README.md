@@ -56,7 +56,7 @@ Exit codes: 0 done, 1 a check failed (for `lint`, a finding refused; for `intake
 
 ## Design of record
 
-The suite's design record for this tool sets its place in the suite and its build order; this repository's own rules are its ADR ledger at the repository's top, which the suite's ledger tool renders. It holds one draft ADR, which the owner has not accepted yet.
+The suite's design record for this tool sets its place in the suite and its build order; this repository's own rules are its ADR ledger at the repository's top, which the suite's ledger tool renders. Its accepted ADRs are in force, and a draft waits there until it is accepted or rejected.
 
 ## Tests
 
