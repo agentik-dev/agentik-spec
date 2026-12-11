@@ -576,6 +576,24 @@ class AdoptedTags(Base):
                                           "store's tag `reverses-adr`.\n"))
 
 
+class WholeFlags(Base):
+    """A flag is given by its whole name: an abbreviation is a usage error."""
+
+    def test_an_abbreviated_flag_is_refused(self):
+        self.fixture()
+        for flag, argv in (("--res", ("trace", "--res", "x.json")),
+                           ("--mile", ("trace", "--mile", "1")),
+                           ("--sour", ("milestone", "accept", "1", "--sour", "S", "--no-results")),
+                           ("--mile", ("log", "--mile", "1"))):
+            with self.subTest(argv=argv):
+                before = snapshot(self.repo)
+                code, out, err = self.run_cli(*argv)
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(len(err.splitlines()), 1, err)
+                self.assertIn("unrecognized arguments: %s" % flag, err)
+                self.assertEqual(snapshot(self.repo), before)
+
+
 class Bound(Base):
     """`trace` on a store of 200 records and 500 feature files ends inside 5 s."""
 

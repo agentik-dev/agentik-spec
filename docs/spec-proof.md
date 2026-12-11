@@ -28,7 +28,9 @@ cite it; with `--results FILE...` it is `proven` when a citing test passed and n
 of a record whose `proof` key is `none` follow `no proof expected:`. Each removed statement
 but a reworded or unbuilt one prints `replaced` or `retired by spec record N`, with its
 reversing tests or `no reversing test`; each stale test prints `stale: path:line cites N.K`.
-`--lint` checks the tags, one `path:line: sentence` each, exit 1 on a problem.
+`--lint` checks the tags, one `path:line: sentence` each, exit 1 on a problem. `trace`,
+`milestone` and `log` take each flag by its whole name: an abbreviation such as `--res` is a
+usage error, one line, exit 2.
 
 The report is the file godog (`--godog.format=cucumber`), Cucumber.js (`--format json`) and
 pytest-bdd (`--cucumberjson`) write, at most 50 MB; a file that is no such report is refused,
