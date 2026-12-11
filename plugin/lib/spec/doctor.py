@@ -45,6 +45,8 @@ MARKETPLACE_LIST = ("plugin", "marketplace", "list", "--json")
 PLUGIN_LIST = ("plugin", "list", "--json")
 # three children at most, each bounded, so the read ends inside the guide's 20 s
 TIMEOUT = 5
+# the wait for the pipe to drain after the kill at the timeout
+DRAIN = 1
 OUT_BYTES = 1 << 20
 
 
@@ -59,13 +61,20 @@ def bounded(argv, env, timeout=None):
                              stderr=subprocess.DEVNULL, env=dict(env), start_new_session=True)
     try:
         data, _ = child.communicate(timeout=TIMEOUT if timeout is None else timeout)
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as late:
         try:
             os.killpg(child.pid, signal.SIGKILL)
         except OSError:
             pass
-        child.communicate()
-        raise
+        # a grandchild that left the group may still hold the pipe: the drain is bounded too,
+        # then the pipe is closed and the killed child reaped, so the read ends inside 20 s
+        try:
+            child.communicate(timeout=DRAIN)
+        except subprocess.TimeoutExpired:
+            if child.stdout is not None:
+                child.stdout.close()
+            child.wait()
+        raise late
     return child.returncode, data[:OUT_BYTES].decode("utf-8", errors="replace")
 
 
@@ -175,7 +184,10 @@ def claude_list(env, words):
         return None, "%s printed no JSON" % shown
     if not isinstance(data, list):
         return None, "%s printed no list" % shown
-    return [row for row in data if isinstance(row, dict)], None
+    if not all(isinstance(row, dict) for row in data):
+        # a row that is no object is not the JSON expected: unknown, never "not listed"
+        return None, "%s printed a list holding a row that is no object" % shown
+    return data, None
 
 
 def check_marketplace(env):

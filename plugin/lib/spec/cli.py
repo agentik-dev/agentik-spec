@@ -207,6 +207,9 @@ def _run(t, argv):
             return _refuse(t, "usage.help")
         if rest[0] in NAMES:
             return _page(t, verb_help(rest[0]))
+        if rest[0] in ("help", "version"):
+            # the words the top help names beside the verbs answer with it
+            return _page(t, top_help())
         return _unknown_verb(t, rest[0])
     if first in ("--version", "version"):
         if rest:
