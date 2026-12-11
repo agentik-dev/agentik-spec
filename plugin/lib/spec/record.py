@@ -21,6 +21,8 @@ import datetime
 import hashlib
 import re
 
+from . import vocab
+
 # `imported` is the status of a record `adopt` takes over as a whole statement `N.0`
 STATUSES = ("proposed", "accepted", "superseded", "rejected", "imported")
 REQUIRED = ("spec", "title", "status", "area", "date")
@@ -358,10 +360,11 @@ def sentences(paragraph):
     return found
 
 
-def precise(sentence):
+def precise(sentence, rules=None):
     """(refusals, warnings) of one statement's `sentence`. Code spans and double-quoted text
-    are set aside first, each that opens and closes in order. `parse` never runs it: a draft
-    may be imprecise."""
+    are set aside first, each that opens and closes in order; `rules` is the refusing half of
+    `vocab.vocabulary`'s answer, and each retired term it matches is one refusal. `parse`
+    never runs it: a draft may be imprecise."""
     bare = in_order_aside(sentence)
     refusals, warnings = [], []
     keywords = [" ".join(match.group(2).split()) for match in PRECISE_KEYWORD.finditer(bare)]
@@ -374,6 +377,8 @@ def precise(sentence):
     if VERIFIED.search(bare):
         refusals.append("a `verified by` clause: the test names its statement, not the "
                         "reverse")
+    refusals.extend("the retired term %r (%s)" % (term, fix)
+                    for term, fix in vocab.retired(bare, rules or ()))
     if not CODE_SPAN.search(sentence):
         warnings.append("no code span naming an identifier")
     for date in A_DATE.findall(bare):

@@ -25,7 +25,7 @@ import time
 import reqlint
 
 from . import record as rec
-from . import speclog
+from . import speclog, vocab
 from .record import ident_key
 
 SCHEMA = "agentik.spec.statements/1"
@@ -543,6 +543,16 @@ def state_of(store, verb):
                       % (verb, exc), "bad_store")
 
 
+def vocabulary(store, verb):
+    """(rules that refuse, rules that only warn) of the vocabulary file found from the
+    store's top, as `vocab.vocabulary` gives them; a Refusal for a file it cannot read."""
+    try:
+        return vocab.vocabulary(store.top, _ENV)
+    except vocab.Unreadable as exc:
+        raise Refusal("%s: the vocabulary file %s; nothing written" % (verb, exc),
+                      "bad_vocabulary")
+
+
 def _leading(name):
     digits = LEADING.match(name).group(1)
     short = digits.lstrip("0") or "0"
@@ -804,7 +814,7 @@ class Batch:
     leave. `items` [(number, draft path, text, Record)]; `before` and `after` the states;
     `refusals` one sentence each."""
 
-    def __init__(self, store, numbers, date):
+    def __init__(self, store, numbers, date, rules=None):
         self.items, self.refusals = [], named_twice(numbers)
         self.before = self.after = state = state_of(store, "accept")
         if self.refusals:
@@ -839,7 +849,7 @@ class Batch:
                 self.refusals.append("The draft %s must hold spec record %d and be named "
                                      "%04d-<slug>.md." % (store.rel(draft), number, number))
                 continue
-            found = speclog.check_accept(state, parsed, batch=set(numbers))
+            found = speclog.check_accept(state, parsed, batch=set(numbers), rules=rules)
             if found:
                 self.refusals += found
                 continue
@@ -915,24 +925,35 @@ def recorded(batch):
     return "".join(lines)
 
 
-def warnings_of(batch):
-    return ["accept: warning: statement %s: %s\n" % (ident, warning)
-            for _n, _d, _t, parsed in batch.items for ident, sentence in parsed.adds.items()
-            for warning in rec.precise(sentence)[1]]
+def statement_warnings(verb, parsed, codes=()):
+    """One `<verb>: warning:` line for each warning of each statement `parsed` adds: the
+    precision check's, then each session code of the vocabulary's warning rules `codes`."""
+    return ["%s: warning: statement %s: %s\n" % (verb, ident, warning)
+            for ident, sentence in parsed.adds.items()
+            for warning in rec.precise(sentence)[1] + vocab.session_codes(sentence, codes)]
 
 
-def batch_text(store, batch):
+def warnings_of(batch, codes=()):
+    return [line for _n, _d, _t, parsed in batch.items
+            for line in statement_warnings("accept", parsed, codes)]
+
+
+def _noted(line, notes):
+    return line + ("  [%s]" % "; ".join(notes) if notes else "") + "\n"
+
+
+def batch_text(store, batch, codes=()):
     items = batch.items
     count = sum(len(parsed.adds) for _, _, _, parsed in items)
     lines = ["Accept: %d spec record%s, %d statement%s.\n" % (
         len(items), "" if len(items) == 1 else "s", count, "" if count == 1 else "s")]
     wide = max([len(ident) for item in items for ident in item[3].adds] or [0])
     for number, _draft, _text, parsed in items:
-        lines.append("spec record %d %s (%s)\n" % (number, parsed.title, parsed.area))
+        lines.append(_noted("spec record %d %s (%s)" % (number, parsed.title, parsed.area),
+                            vocab.session_codes(parsed.title, codes)))
         for ident, sentence in parsed.adds.items():
-            notes = rec.precise(sentence)[1]
-            lines.append("  %-*s %s%s\n" % (wide, ident, sentence,
-                                            "  [%s]" % "; ".join(notes) if notes else ""))
+            notes = rec.precise(sentence)[1] + vocab.session_codes(sentence, codes)
+            lines.append(_noted("  %-*s %s" % (wide, ident, sentence), notes))
         removals = ["%s %s%s" % ("retires" if kind == "unbuilt" else kind, old,
                                  " (unbuilt)" if kind == "unbuilt" else "")
                     for old, (kind, _by) in parsed.removes.items()]
@@ -960,19 +981,20 @@ def cmd_accept(store, opts, out, err):
         raise Refusal("accept: name one or more draft numbers; nothing written")
     store.needed("accept")
     date = today()
+    rules, codes = vocabulary(store, "accept")
     if opts["preview"]:
         sound(store, "accept")
-        batch = Batch(store, numbers, date)
+        batch = Batch(store, numbers, date, rules)
         if batch.refusals:
             raise Refusal("accept: %s Nothing written." % " ".join(batch.refusals),
                           "refused", exit=1)
-        reqlint.write(out, batch_text(store, batch))
+        reqlint.write(out, batch_text(store, batch, codes))
         return 0
     source = one_line(opts["source"], "accept", "--source")
     main_tree_only(store, "accept")
     with held(store, "accept", err):
         sound(store, "accept")
-        batch = Batch(store, numbers, date)
+        batch = Batch(store, numbers, date, rules)
         if batch.refusals:
             raise Refusal("accept: %s Nothing written." % " ".join(batch.refusals),
                           "refused", exit=1)
@@ -981,7 +1003,7 @@ def cmd_accept(store, opts, out, err):
         for _number, draft, _text, _parsed in batch.items:
             _unlink(draft, "accept", err)
     reqlint.write(out, recorded(batch))
-    reqlint.write(err, "".join(warnings_of(batch)))
+    reqlint.write(err, "".join(warnings_of(batch, codes)))
     list_gates(store, "accept", out, err)
     return 0
 

@@ -430,11 +430,12 @@ def _follow(ident, state, seen):
     return found
 
 
-def check_accept(state, parsed, batch=()):
+def check_accept(state, parsed, batch=(), rules=None):
     """Why record `parsed` cannot be accepted onto `state`, one sentence each, empty when it
     can. A record the log names already, or whose number a file in `spec/` holds, gets that
     refusal alone; so do `N.0` and a `## Coverage`, which only taking a ledger over writes.
-    `batch` is the numbers accepted at once with it."""
+    `batch` is the numbers accepted at once with it; `rules` the vocabulary's refusing
+    rules, as `rec.precise` takes them."""
     number = parsed.number
     if number in state.logged:
         return ["Spec record %d is in the log already." % number]
@@ -453,7 +454,7 @@ def check_accept(state, parsed, batch=()):
         elif old not in state.live:
             refusals.append("Spec record %d removes %s, which is not in force." % (number, old))
     for ident, sentence in parsed.adds.items():
-        refused = rec.precise(sentence)[0]
+        refused = rec.precise(sentence, rules)[0]
         if refused:
             refusals.append("Statement %s is refused: %s." % (ident, "; ".join(refused)))
     if not parsed.adds and not parsed.removes:

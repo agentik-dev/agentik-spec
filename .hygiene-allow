@@ -24,3 +24,4 @@ tests/fixtures/export-one-milestone.json: sibling  # a fixture export carries th
 tests/test_sb3_adopt.py: sibling  # the tests write exports with the schema string and read adopt's refusal that names it
 tests/test_sb3_carried.py: sibling  # the carried tests write exports with the schema string
 tests/sb2_fixture.py: sibling  # an earlier commit of this file named the ledger's generated view in a list of files a test guards
+plugin/lib/spec/vocab.py: sibling  # the two environment variables that switch the vocabulary search off, as the ledger tool names them
