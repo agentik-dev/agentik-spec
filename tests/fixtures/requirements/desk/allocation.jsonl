@@ -27,3 +27,5 @@
 {"date":"2026-12-03","format":"agentik.spec-allocation/1","id":"R1.4","key":"loans","revision":2,"statements":["counter-app/1.4","counter-app/5.1"]}
 {"date":"2026-12-03","format":"agentik.spec-allocation/1","id":"R5.2","key":"loans","revision":2,"statements":["till-service/3.2","till-service/3.4"]}
 {"date":"2026-12-03","format":"agentik.spec-allocation/1","id":"Q2","key":"loans","revision":2,"statements":["till-service/3.1"]}
+{"date":"2026-12-03","format":"agentik.spec-allocation/1","id":"R3.5","key":"loans","revision":2,"statements":["counter-app/4.1","counter-app/4.2"]}
+{"date":"2026-12-03","deferred":"the staff screen waits for the kiosk's layout","format":"agentik.spec-allocation/1","id":"R6.2","key":"loans","revision":2}

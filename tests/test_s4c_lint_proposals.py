@@ -89,7 +89,7 @@ class TheOption(Fixtures):
             data = fh.read()
         lines = reqlint.read_proposals(data, "loans")
         self.assertEqual(lines, reqlint.read_proposals(data.decode("utf-8"), "loans"))
-        self.assertEqual([x["id"] for x in lines], ["P1", "P2"])
+        self.assertEqual([x["id"] for x in lines], ["P1", "P2", "P1", "P2"])
         self.assertEqual(reqlint.lint(doc, None, lines), reqlint.lint(doc))
         self.assertEqual(reqlint.read_proposals(b""), [])
 
@@ -204,6 +204,11 @@ TABLE = {
     "answered-before-other": (1, [("answered", 29, "P2")]),
     "answered-before-same": (0, []),
     "two-refused": (1, [("answered", 30, "P3"), ("answered", 31, "P9")]),
+    # the folders the intake and the check run, in tests/test_s4c_fixtures.py
+    "diverged": (0, []),
+    "dropped": (0, []),
+    "removed-ids": (0, []),
+    "stays": (0, []),
 }
 # what each refusal says, in part
 SAYS = {
