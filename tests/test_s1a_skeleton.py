@@ -24,8 +24,8 @@ with open(os.path.join(ROOT, "plugin", ".claude-plugin", "plugin.json"), encodin
 # R6: the rows doctor prints, by id, in order
 IDS = ["python", "tool", "marketplace", "plugin"]
 # R4: the verbs help lists, in order; the verbs of later packets are unknown until then
-VERBS = ["doctor", "describe", "install-cli"]
-NOT_BUILT = ("lint", "intake", "status")
+VERBS = ["lint", "doctor", "describe", "install-cli"]
+NOT_BUILT = ("intake", "status")
 STUB = """#!/bin/sh
 case "$*" in
     "plugin marketplace list --json") printf '%s\\n' "$STUB_MARKETPLACES" ;;
@@ -72,8 +72,9 @@ class Home(unittest.TestCase):
 class Row1Surface(Home):
     def test_version_names_the_tool_and_the_version(self):
         p = self.run_tool("--version")
-        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "agentik-spec 0.1.0\n", ""))
-        self.assertEqual(VERSION, "0.1.0")
+        self.assertEqual((p.returncode, p.stdout, p.stderr),
+                         (0, "agentik-spec %s\n" % VERSION, ""))
+        self.assertRegex(VERSION, r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
     def test_unknown_verbs_exit_2_on_one_stderr_line(self):
         for word in ("nosuch", "--nosuch") + NOT_BUILT:
@@ -88,12 +89,12 @@ class Row1Surface(Home):
             self.assertEqual((p.returncode, p.stdout), (2, ""), argv)
             self.assertEqual(len(p.stderr.splitlines()), 1, (argv, p.stderr))
 
-    def test_help_lists_the_three_verbs_and_names_no_verb_not_built(self):
+    def test_help_lists_the_verbs_and_names_no_verb_not_built(self):
         p = self.run_tool("--help")
         self.assertEqual(p.returncode, 0)
         verbs = [ln.split()[0] for ln in p.stdout.splitlines()
                  if ln.startswith("  ") and ln.split() and not ln.split()[0][:1] in "-0123"]
-        self.assertEqual(verbs[:3], VERBS)
+        self.assertEqual(verbs[:len(VERBS)], VERBS)
         pages = [p.stdout]
         for verb in VERBS:
             v = self.run_tool(verb, "--help")
@@ -118,7 +119,9 @@ class Row2Describe(Home):
             "schema": "agentik.describe/1", "ok": True, "tool": "spec", "version": VERSION,
             "summary": "Product requirements taken in; behaviour statements proved by tests.",
             "repo": "agentik-dev/agentik-spec", "plugin": "spec@agentik", "needs": [],
-            "verbs": [{"name": "doctor", "summary": "Check the tool and what it needs.",
+            "verbs": [{"name": "lint", "summary": "Check a requirements file's form.",
+                       "top": False},
+                      {"name": "doctor", "summary": "Check the tool and what it needs.",
                        "top": False},
                       {"name": "describe", "summary": "Print what the suite reads of the tool.",
                        "top": False},

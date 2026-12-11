@@ -1,13 +1,16 @@
 """The command line of agentik-spec (CLI style guide sections 1 and 4.7; GUIDE section 10).
 
     agentik-spec --help | --version | version | help [VERB]
+    agentik-spec lint <file> [--history <log>] [--json]
     agentik-spec describe --json
     agentik-spec doctor [--json]
     agentik-spec install-cli [--prefix P] [--force]
 
 Every byte a person reads leaves through `agentik_term`. An unknown verb or option exits 2 with
 one line on stderr and nothing on stdout; `--json` never changes an exit code. `describe`
-imports nothing that starts a process and writes nothing (GUIDE section 11.1).
+imports nothing that starts a process and writes nothing (GUIDE section 11.1). `lint` is the
+one verb whose bytes do not leave through `agentik_term`: it runs `reqlint.main`, the module
+beside this package, in this process, and its stdout, stderr and exit code are reqlint's.
 """
 
 import os
@@ -25,6 +28,7 @@ PLAIN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 # help's order, which `describe --json` keeps; the first sentence is the verb's summary
 VERBS = (
+    ("lint", "Check a requirements file's form."),
     ("doctor", "Check the tool and what it needs."),
     ("describe", "Print what the suite reads of the tool."),
     ("install-cli", "Place the tool's command on PATH."),
@@ -40,6 +44,16 @@ EXITS = (
 )
 
 DETAIL = {
+    "lint": (
+        "usage: agentik spec lint <file> [--history <log>] [--json]",
+        "",
+        "Checks the form of a requirements file of format requirements/1, as the page",
+        "docs/requirements-1.md states it: one line a finding, in line order, then one",
+        "closing line. --history reads the log of earlier revisions and refuses an id that",
+        "left the file without a removed line. --json prints one agentik.reqlint/1 object;",
+        "the exit code stays the same. Output and exit are reqlint.py's, byte for byte; it",
+        "writes nothing.",
+    ),
     "doctor": (
         "usage: agentik spec doctor [--json]",
         "",
@@ -138,6 +152,13 @@ def cmd_doctor(t, rest):
     return doctor.cmd_doctor(t, as_json=bool(rest))
 
 
+def cmd_lint(t, rest):
+    # the module beside this package, on the launcher's path; it prints plain lines alone
+    import reqlint
+    t.flush()
+    return reqlint.main(rest, out=t.out.raw, err=t.err.raw)
+
+
 def cmd_install_cli(t, rest):
     prefix, force, words = None, False, list(rest)
     while words:
@@ -157,7 +178,8 @@ def cmd_install_cli(t, rest):
     return agentik_install.install_cli(prefix, force=force, takes_force=True)
 
 
-COMMANDS = {"doctor": cmd_doctor, "describe": cmd_describe, "install-cli": cmd_install_cli}
+COMMANDS = {"lint": cmd_lint, "doctor": cmd_doctor, "describe": cmd_describe,
+            "install-cli": cmd_install_cli}
 
 
 def main(argv=None, out=None, err=None, env=None):

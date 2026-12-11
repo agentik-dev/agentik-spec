@@ -109,6 +109,39 @@ class TheTable(Lint):
         self.assertNotIn(b"\x1b", p.stdout + p.stderr)
 
 
+class TheVerb(Lint):
+    """R4, section 3 lines 1 and 6: `agentik-spec lint` gives reqlint's bytes and exit."""
+
+    def test_every_case_through_the_verb_gives_the_programs_bytes(self):
+        for c in CASES:
+            for more in ((), ("--json",)):
+                with self.subTest(c["name"], json=bool(more)):
+                    words = self.argv_of(c, *more)
+                    alone = self.program(*words)
+                    verb = self.run_argv([LAUNCHER, "lint"] + words)
+                    self.assertEqual((verb.returncode, verb.stdout, verb.stderr),
+                                     (alone.returncode, alone.stdout, alone.stderr))
+                    self.assertEqual(verb.returncode, c["exit"])
+
+    def test_lint_with_no_file_exits_2_on_one_stderr_line(self):
+        for words in ([], ["--json"], ["--nosuch"]):
+            p = self.run_argv([LAUNCHER, "lint"] + words)
+            self.assertEqual(p.returncode, 2, words)
+            self.assertEqual(len(p.stderr.splitlines()), 1, (words, p.stderr))
+            self.assertEqual(p.stdout == b"", "--json" not in words, words)
+
+    def test_describe_lists_lint_first_and_help_names_it(self):
+        got = json.loads(self.run_argv([LAUNCHER, "describe", "--json"]).stdout.decode())
+        self.assertEqual(got["verbs"][0], {"name": "lint", "top": False,
+                                           "summary": "Check a requirements file's form."})
+        top = self.run_argv([LAUNCHER, "--help"]).stdout.decode()
+        self.assertIn("  lint ", top)
+        page = self.run_argv([LAUNCHER, "lint", "--help"])
+        self.assertEqual(page.returncode, 0)
+        self.assertIn("usage: agentik spec lint <file> [--history <log>] [--json]",
+                      page.stdout.decode())
+
+
 class TheOutput(Lint):
     """R9: --json on a passing and a refused file; the closing lines; the exits."""
 
@@ -269,8 +302,8 @@ class TheOneFile(Lint):
         self.assertEqual(p.stdout, b"reqlint: queue.md: ok, revision 1, ready, 3 sentences\n")
         self.assertEqual(sorted(os.listdir(folder)), before)
         self.assertEqual(os.listdir(self.home), [])
-        head = open(REQLINT, encoding="utf-8").readline()
-        self.assertEqual(head, "#!/usr/bin/python3\n")
+        with open(REQLINT, encoding="utf-8") as fh:
+            self.assertEqual(fh.readline(), "#!/usr/bin/python3\n")
         self.assertTrue(os.access(REQLINT, os.X_OK))
 
     def test_the_sum_file_holds_the_files_sum(self):
