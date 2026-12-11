@@ -547,7 +547,7 @@ class AdoptedTags(Base):
     # The source's own feature files, their tags as the ledger tool reads them.
     SOURCE_DIAG = DIAG.replace("@spec-", "@adr-").replace("@reverses-spec-", "@reverses-adr-")
     SOURCE_DUMPS = DUMPS.replace("@spec-", "@adr-")
-    OLD = "Feature: Old tags\n\n  @spec-9.1\n  Scenario: A store tag\n    Then nothing\n"
+    OLD = "Feature: Old tags\n\n  @spec-4.1\n  Scenario: A store tag\n    Then nothing\n"
 
     def adopted(self):
         self.fixture(features=False)
@@ -562,18 +562,15 @@ class AdoptedTags(Base):
 
     def test_a_spec_tag_cites_nothing(self):
         self.adopted()
-        self.write("features/old.feature", self.OLD)
-        self.assertEqual(self.ok("trace"), OUTPUT)
         opened(self.repo, 2)
-        code, out, err = self.run_cli("trace", "--lint")
-        self.assertEqual(code, 1, out + err)
-        self.assertEqual(out, "features/old.feature:4: The tag `@spec-9.1` names nothing: "
-                              "SPEC.md's tag-adr names this store's tag `adr`.\n")
-        self.write("features/old.feature", self.OLD.replace("@spec-", "@reverses-spec-"))
-        code, out, err = self.run_cli("trace", "--lint")
-        self.assertEqual((code, out), (1, "features/old.feature:4: The tag `@reverses-spec-9.1` "
-                                          "names nothing: SPEC.md's tag-reverses names this "
-                                          "store's tag `reverses-adr`.\n"))
+        for tag in ("@spec-4.1", "@reverses-spec-4.1"):
+            self.write("features/old.feature", self.OLD.replace("@spec-4.1", tag))
+            self.assertEqual(self.ok("trace"), OUTPUT)
+            self.assertIn("4.1   uncited\n", OUTPUT)
+            code, out, err = self.run_cli("trace", "--lint")
+            self.assertEqual(code, 0, out + err)
+            self.assertNotIn(tag, out + err)
+            self.assertNotIn("old.feature", out + err)
 
 
 class WholeFlags(Base):
