@@ -50,13 +50,71 @@ accepted twice, an accept line no earlier line opens, and a `log` not below its 
 
 ## A worked example
 
-On the store page's three records, with `features/diag.feature` citing `@spec-2.1` and
-`@reverses-spec-1.2` under `@milestone-1`, and its changes committed:
+Start from the store page's worked example, its five files committed in a git checkout:
+statements 2.1 and 2.2 are in force, 1.1 is reworded by 2.1 and 1.2 is retired. Add a feature
+file and commit it, and put a runner's report beside it.
 
-    agentik spec milestone open 1 --title "Diagnostics for operators"
-    agentik spec trace --milestone 1
-    agentik spec milestone accept 1 --source "the owner" --results report.json
-    agentik spec log --milestone 1
+File `features/diag.feature`:
 
-The last prints the open line, the accept line with its `log`, then each statement in force
-at the acceptance as `proven` or `in force`.
+```gherkin
+@milestone-1
+Feature: Diagnostics for operators
+
+  @spec-2.1
+  Scenario: A dump over the admin socket
+    When an administrator requests Diag.Dump on admin.sock
+    Then the reply holds the dump
+
+  @reverses-spec-1.2
+  Scenario: The UID check is gone
+    When UID 502 requests Diag.Dump on admin.sock
+    Then the reply holds the dump
+```
+
+File `report.json`:
+
+```json
+[{"uri": "features/diag.feature", "name": "Diagnostics for operators", "keyword": "Feature",
+  "elements": [
+    {"type": "scenario", "line": 5, "name": "A dump over the admin socket",
+     "keyword": "Scenario", "steps": [{"keyword": "Then ", "name": "the reply holds the dump",
+       "line": 7, "result": {"status": "passed", "duration": 1}}]},
+    {"type": "scenario", "line": 10, "name": "The UID check is gone",
+     "keyword": "Scenario", "steps": [{"keyword": "Then ", "name": "the reply holds the dump",
+       "line": 12, "result": {"status": "passed", "duration": 1}}]}]}]
+```
+
+Each command runs at the checkout's top with `AGENTIK_SPEC_DATE=2026-12-02`, and prints the
+lines below it; `milestone open` adds the store's paths to the gate list on its first write.
+
+```console
+$ agentik spec trace
+2.1   cited   features/diag.feature:5
+2.2   uncited
+1.2   retired by spec record 2; reversed by features/diag.feature:10
+$ agentik spec milestone open 1 --title "Diagnostics for operators"
+milestone 1: Diagnostics for operators, opened 2026-12-02
+added since the log's start:
+2.1   cited   features/diag.feature:5
+2.2   uncited
+milestone open: SPEC.md, spec/log.jsonl, spec/[0-9]*.md now on the edit-gates list .claude/edit-gates
+$ agentik spec trace --milestone 1
+features/diag.feature:5 A dump over the admin socket
+features/diag.feature:10 The UID check is gone
+2.1   cited   features/diag.feature:5
+$ agentik spec trace --results report.json
+2.1   proven   features/diag.feature:5
+2.2   uncited
+1.2   retired by spec record 2; reversed by features/diag.feature:10
+$ agentik spec milestone accept 1 --source "the owner" --results report.json
+Accepted milestone 1: Diagnostics for operators; 2 tests, 1 statements proven; log 4
+$ agentik spec log --milestone 1
+2026-12-02 milestone-open 1 Diagnostics for operators
+2026-12-02 milestone-accept 1 the owner; log 4
+in force at its acceptance:
+2.1   proven
+2.2   in force
+```
+
+The acceptance's line holds `log` 4, the log's length after the open line, and `proven`
+`["2.1"]`; 2.2 is in force and no test cites it, which refuses no acceptance.
