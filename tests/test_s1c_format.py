@@ -212,6 +212,62 @@ class TheOutput(Lint):
         self.assertTrue(p.stdout.startswith(b"usage: reqlint.py <file>"))
 
 
+def page_table(heading):
+    """The rows of the first table under `heading` in docs/requirements-1.md, as cell lists,
+    each cell's backticks taken off."""
+    with open(os.path.join(ROOT, "docs", "requirements-1.md"), encoding="utf-8") as fh:
+        text = fh.read()
+    part = text.split("\n" + heading + "\n", 1)[1]
+    rows = []
+    for line in part.split("\n"):
+        if line.startswith("|"):
+            rows.append([c.strip() for c in line.strip("|").split(" | ")])
+        elif rows:
+            break
+    return [[c[1:-1] if c[:1] == c[-1:] == "`" else c for c in row] for row in rows[2:]]
+
+
+class ThePage(Lint):
+    """R5 and section 3 lines 2 and 6: the page's rule table against the cases, its
+    sentences, and the files under docs/examples/."""
+
+    def test_the_pages_rule_table_and_the_cases_name_the_same_rules(self):
+        page = set(row[0] for row in page_table("## Every rule"))
+        cases = set(f["rule"] for c in CASES for f in c["findings"])
+        self.assertEqual(sorted(page - cases), [], "on the page, in no case")
+        self.assertEqual(sorted(cases - page), [], "in a case, not on the page")
+        self.assertEqual(len(page), 35)
+
+    def test_every_rule_has_a_case_at_its_level(self):
+        for rule, level, _ in page_table("## Every rule"):
+            with self.subTest(rule):
+                self.assertIn(level, ("refused", "warning"))
+                self.assertTrue(any(f["rule"] == rule and f["level"] == level
+                                    for c in CASES for f in c["findings"]), (rule, level))
+
+    def test_each_steps_sentences_read_as_the_page_says(self):
+        sys.path.insert(0, os.path.dirname(REQLINT))
+        self.addCleanup(sys.path.remove, os.path.dirname(REQLINT))
+        import reqlint
+        rows = page_table("## How the lint reads a sentence")
+        self.assertEqual(sorted(set(row[0] for row in rows)), ["1", "2", "3", "4", "5"])
+        for step, good, bad, rule in rows:
+            self.assertIsNone(reqlint.read_sentence(good), good)
+            self.assertEqual(reqlint.read_sentence(bad)[0], rule, bad)
+
+    def test_every_example_file_passes(self):
+        names = sorted(n for n in os.listdir(EXAMPLES) if n.endswith(".md"))
+        self.assertIn("queue.md", names)
+        for name in names:
+            p = self.program(name, cwd=EXAMPLES)
+            self.assertEqual(p.returncode, 0, (name, p.stdout))
+        p = self.program("queue.md", "--history", "queue.intake.jsonl", cwd=EXAMPLES)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        with open(os.path.join(EXAMPLES, "queue.md"), "rb") as a, \
+                open(os.path.join(FIXTURES, "pass", "queue.md"), "rb") as b:
+            self.assertEqual(a.read(), b.read())
+
+
 class TheDigests(Lint):
     """The two digests, against values worked here by hand."""
 
@@ -231,8 +287,8 @@ class TheDigests(Lint):
         self.addCleanup(sys.path.remove, os.path.dirname(REQLINT))
         import reqlint
         self.assertEqual(reqlint.digest("  a\t b\n\nc  "), sha("a b c"))
-        group = reqlint.parse(open(os.path.join(FIXTURES, "pass", "queue.md"),
-                                   encoding="utf-8").read())
+        with open(os.path.join(FIXTURES, "pass", "queue.md"), encoding="utf-8") as fh:
+            group = reqlint.parse(fh.read())
         self.assertEqual(reqlint.digests(group)["groups"]["R12"],
                          reqlint.digest("Priority: must\nExample for R12.2: a backlog larger than "
                                         "one run\n  Given 600 merged worktrees and a limit that "
