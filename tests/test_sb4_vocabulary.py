@@ -195,6 +195,33 @@ class TheStore(Temp):
         self.propose("Close", "Transport", CLOSES)
         self.passes()
 
+    def test_the_top_then_its_parent_and_no_other_folder(self):
+        """The file at the checkout's top comes before the one in its parent folder; neither
+        a folder below the top, where the run starts, nor the parent's parent is read."""
+        def preview(code, **more):
+            p = self.run_tool("accept", "1", "--preview", **more)
+            self.assertEqual(p.returncode, code, (p.stdout, p.stderr))
+
+        self.propose("Close", "Transport", CLOSES)
+        self.vocabulary(WINDOW, at=self.tmp)
+        preview(1)
+        self.vocabulary('retired:\n  - phrase: "door"\n')
+        preview(0)
+        os.remove(self.path(FILE))
+        preview(1)
+        os.remove(os.path.join(self.tmp, FILE))
+        below = self.path("docs")
+        self.vocabulary(WINDOW, at=below)
+        preview(0, cwd=below)
+        preview(0)
+        self.repo = self.checkout(os.path.join("outer", "inner"))
+        self.propose("Close", "Transport", CLOSES)
+        self.vocabulary(WINDOW, at=self.tmp)
+        self.passes()
+        self.propose("Close", "Transport", CLOSES.replace("1.1", "2.1"))
+        self.vocabulary(WINDOW, at=os.path.join(self.tmp, "outer"))
+        self.refused(["accept", "2", "--source", SOURCE], 1, SAID.replace("1.1", "2.1"))
+
     def test_a_file_not_of_the_subset_passes(self):
         self.propose("Close", "Transport", CLOSES)
         for text in ('{"retired": [{"phrase": "window"}]}\n', "retired: window\n", ""):

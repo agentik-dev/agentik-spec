@@ -304,9 +304,11 @@ date: 2026-12-01
 A repo's retired terms are in `.agentik/vocabulary.yaml`, the ledger tool's file, read in its
 YAML subset: scalars, inline `[a, b]` lists, indented `- item` lists, and `- key: value`
 entries under `retired` and `preferred`; a line the subset does not hold is passed over. The
-file is looked for at the checkout's top, then in the folder above it, and nowhere else;
-`AGENTIK_NO_AUTO_VOCAB=1` or the sibling tool's variable of the same form switches the search
-off.
+file is read at `.agentik/vocabulary.yaml` under the checkout's top level, wherever in the
+checkout the command runs, and where that is absent at the same path under the checkout's
+parent folder; no other folder is searched. A checkout placed directly in the home folder
+therefore reads the home folder's `.agentik/vocabulary.yaml`. `AGENTIK_NO_AUTO_VOCAB=1` or the
+sibling tool's variable of the same form switches the search off.
 
 - A `retired` entry names a `phrase`, matched as a whole word, or a `pattern`, a regular
   expression; its `fix` is said with the refusal. An entry of a `severity` other than
