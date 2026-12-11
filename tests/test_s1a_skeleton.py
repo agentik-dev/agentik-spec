@@ -27,7 +27,7 @@ with open(os.path.join(ROOT, "plugin", ".claude-plugin", "plugin.json"), encodin
 IDS = ["python", "tool", "marketplace", "plugin"]
 # R4: the verbs help lists, in order; the verbs of later packets are unknown until then
 VERBS = ["lint", "intake", "status", "propose", "accept", "reject", "statements", "render",
-         "trace", "milestone", "log", "doctor", "describe", "install-cli"]
+         "trace", "milestone", "log", "adopt", "doctor", "describe", "install-cli"]
 NOT_BUILT = ()
 STUB = """#!/bin/sh
 case "$*" in
@@ -176,6 +176,9 @@ class Row2Describe(Home):
                        "summary": "Open a milestone, or accept it on its tests' results.",
                        "top": False},
                       {"name": "log", "summary": "Print the spec store's events, oldest first.",
+                       "top": False},
+                      {"name": "adopt",
+                       "summary": "Make the spec store from a ledger's statements export.",
                        "top": False},
                       {"name": "doctor", "summary": "Check the tool and what it needs.",
                        "top": False},
