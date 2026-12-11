@@ -345,6 +345,12 @@ def cmd_status(t, rest):
     return status.main(rest, out=t.out.raw, err=t.err.raw)
 
 
+def cmd_allocation(t, rest):
+    from . import allocation
+    t.flush()
+    return allocation.main(rest, out=t.out.raw, err=t.err.raw)
+
+
 def cmd_install_cli(t, rest):
     prefix, force, words = None, False, list(rest)
     while words:
@@ -381,6 +387,7 @@ def cmd_proof(verb):
 
 
 COMMANDS = {"lint": cmd_lint, "intake": cmd_intake, "status": cmd_status,
+            "allocation": cmd_allocation,
             "propose": cmd_store("propose"), "accept": cmd_store("accept"),
             "reject": cmd_store("reject"), "statements": cmd_store("statements"),
             "adopt": cmd_store("adopt"),

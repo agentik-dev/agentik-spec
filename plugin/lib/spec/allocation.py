@@ -15,6 +15,7 @@ log's last revision and the date as the intake reads it, and appends one line fo
 one write, or nothing. It checks no statement against a store and commits nothing.
 """
 
+import collections
 import datetime
 import json
 import os
@@ -22,9 +23,11 @@ import re
 
 import reqlint
 
-from .intake import Refusal
+from .intake import Refusal, error_object, holder_of, shown_path, today, within
+from . import intake
 
 FORMAT = "agentik.spec-allocation/1"
+WRITE_SCHEMA = "agentik.spec.allocation-write/1"
 LOG = "allocation.jsonl"
 FIELDS = ("format", "key", "id", "revision", "date")
 TARGETS = ("statements", "choices", "deferred", "proposal")
@@ -39,6 +42,9 @@ DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 FORMS = {"statements": (STATEMENT, "<repo>/<N.K>"), "choices": (CHOICE, "<repo>/<N>")}
 KNOWN = frozenset(FIELDS + TARGETS)
 TAKES = ("sentence", "quality")
+
+Place = collections.namedtuple("Place", "holder folder keydir intake log")
+
 
 # ---- the line ----------------------------------------------------------------------------
 
@@ -195,3 +201,235 @@ def read_log(path, key):
         return read_lines(data, key)
     except Refusal as exc:
         raise Refusal("%s: %s" % (reqlint.shown(path, None), exc.message), exc.code)
+
+
+# ---- the place ---------------------------------------------------------------------------
+
+def place_of(start, key):
+    """The records holder found from the folder `start` and the paths of `key` in it; a
+    Refusal (exit 2) for a key that is no key, no holder, no folder of the key, or a folder or
+    log that leads out of `requirements/` through a link."""
+    if not reqlint.KEY_VALUE.match(key):
+        raise Refusal("`%s` is no key: lower-case letters, digits and `-`, a letter first"
+                      % reqlint.shown(key), "bad_place")
+    holder = holder_of(start)
+    folder = os.path.join(holder, "requirements")
+    keydir = os.path.join(folder, key)
+    place = Place(holder, folder, keydir, os.path.join(keydir, "intake.jsonl"),
+                  os.path.join(keydir, LOG))
+    for what, where in (("the folder", keydir), ("the intake log", place.intake),
+                        ("the allocation log", place.log)):
+        if os.path.lexists(where) and not within(folder, where):
+            raise Refusal("%s %s leads out of %s through a link"
+                          % (what, reqlint.shown(where, None), reqlint.shown(folder, None)),
+                          "bad_place")
+    if not os.path.isdir(keydir):
+        raise Refusal("key `%s` has no folder %s" % (key, reqlint.shown(keydir, None)),
+                      "bad_place")
+    return place
+
+
+# ---- the writer --------------------------------------------------------------------------
+
+def _value(argv, i, word, name):
+    """(value, next index) of an option that takes a value, in either form."""
+    if word.startswith(name + "="):
+        return word[len(name) + 1:], i + 1
+    if i + 1 >= len(argv):
+        raise Refusal("%s needs a value; agentik spec allocation --help" % name)
+    value = argv[i + 1]
+    if value.startswith("--"):
+        raise Refusal("%s needs a value and the next word is `%s`; write %s=VALUE for a value "
+                      "that starts with `--`; agentik spec allocation --help"
+                      % (name, reqlint.shown(value), name))
+    return value, i + 2
+
+
+def parse_write(argv):
+    """(key, ids, target, dry, as_json); a Refusal for a usage error."""
+    words, to, choices, defer, dry, as_json = [], [], [], None, False, False
+    i = 0
+    while i < len(argv):
+        word = argv[i]
+        name = word.split("=", 1)[0]
+        if word == "--dry-run" and not dry:
+            dry, i = True, i + 1
+        elif word == "--json" and not as_json:
+            as_json, i = True, i + 1
+        elif name == "--proposal":
+            raise Refusal("--proposal is not built in this version: a line to a proposal is "
+                          "read, not written; agentik spec allocation --help")
+        elif name in ("--to", "--choice"):
+            value, i = _value(argv, i, word, name)
+            listed, (form, shape) = ((to, FORMS["statements"]) if name == "--to"
+                                     else (choices, FORMS["choices"]))
+            if not form.match(value):
+                raise Refusal("%s `%s` is not of the form %s; agentik spec allocation --help"
+                              % (name, reqlint.shown(value), shape))
+            if value in listed:
+                raise Refusal("%s `%s` is given twice" % (name, reqlint.shown(value)))
+            listed.append(value)
+        elif name == "--defer" and defer is None:
+            defer, i = _value(argv, i, word, name)
+            if not one_line(defer):
+                raise Refusal("--defer takes a reason of one line, not empty")
+        elif word.startswith("-") and word != "-":
+            raise Refusal("no option `%s` here; agentik spec allocation --help"
+                          % reqlint.shown(word))
+        else:
+            words.append(word)
+            i += 1
+    if not words:
+        raise Refusal("name a key and one or more ids; agentik spec allocation --help")
+    if len(words) < 2:
+        raise Refusal("name one or more ids after the key; agentik spec allocation --help")
+    if defer is not None and (to or choices):
+        raise Refusal("--defer takes the place of --to and --choice, never beside them")
+    if defer is None and not (to or choices):
+        raise Refusal("give a target: --to <repo>/<N.K>, --choice <repo>/<N> or --defer "
+                      "<reason>; agentik spec allocation --help")
+    target = {"deferred": defer} if defer is not None else {}
+    if to:
+        target["statements"] = to
+    if choices:
+        target["choices"] = choices
+    ids = []
+    for id_ in words[1:]:
+        if id_ not in ids:
+            ids.append(id_)
+    return words[0], ids, target, dry, as_json
+
+
+def removed_at(history):
+    """Each id removed by a line of the intake log, to that line's revision: a removed group's
+    sentences with it."""
+    gone, ever = {}, set()
+    for line in history:
+        ever.update(line["ids"])
+        for id_ in line["removed"]:
+            gone.setdefault(id_, line["revision"])
+        for s in ever:
+            if reqlint.kind_of(s) == "sentence" and reqlint.group_of(s) in gone:
+                gone.setdefault(s, gone[reqlint.group_of(s)])
+    return gone
+
+
+def held_by(id_, questions):
+    """The questions of an intake line that name the id, itself or by its group, in order."""
+    found = []
+    if isinstance(questions, dict):
+        for q, named in questions.items():
+            if isinstance(named, list) and intake._named(id_, set(
+                    x for x in named if isinstance(x, str))):
+                found.append(q)
+    return found
+
+
+def refusal_of(id_, history, gone):
+    """Why the writer refuses a line for `id_` at the intake log's last revision, or None."""
+    if not history:
+        return "no revision of this key is taken in"
+    last = history[-1]
+    kind = reqlint.kind_of(id_)
+    if kind in ("goal", "non-goal", "group"):
+        return "a %s takes no allocation line" % kind
+    if id_ in gone:
+        return "removed at revision %d" % gone[id_]
+    if id_ not in last["ids"] or kind not in TAKES:
+        return "not in revision %d, the last taken in" % last["revision"]
+    named = held_by(id_, last.get("questions"))
+    if named:
+        return "an open question holds it (%s)" % " ".join(named)
+    return None
+
+
+def append(path, data):
+    """`data` appended to the log in one write, or the log left as it was. A log whose last
+    line has no newline is never appended to."""
+    fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
+    try:
+        size = os.fstat(fd).st_size
+        if size and os.pread(fd, 1, size - 1) != b"\n":
+            raise OSError("the log's last line has no newline at its end")
+        try:
+            if os.write(fd, data) != len(data):
+                raise OSError("the lines were written short")
+            os.fsync(fd)
+        except BaseException:
+            os.ftruncate(fd, size)
+            raise
+    finally:
+        os.close(fd)
+
+
+def _answer(key, revision, written, log, lines, same):
+    return {"schema": WRITE_SCHEMA, "ok": True, "tool": "spec", "key": key,
+            "revision": revision, "written": written, "log": log, "lines": lines,
+            "same": same}
+
+
+def run_write(argv, env):
+    """(exit, stdout text); raises Refusal for exit 2."""
+    key, ids, target, dry, as_json = parse_write(argv)
+    date = today(env)
+    place = place_of(os.getcwd(), key)
+    history = intake.read_log(place.intake, key)
+    lines = read_log(place.log, key)
+    revision = history[-1]["revision"] if history else None
+    gone = removed_at(history)
+    refused = [(id_, refusal_of(id_, history, gone)) for id_ in ids]
+    refused = [(id_, why) for id_, why in refused if why]
+    if refused:
+        if as_json:
+            obj = _answer(key, revision, False, place.log, [], [])
+            obj["refused"] = [{"id": id_, "reason": why} for id_, why in refused]
+            return 1, json.dumps(obj, ensure_ascii=True) + "\n"
+        return 1, "".join("allocation: %s: %s: %s\n" % (key, reqlint.shown(id_), why)
+                          for id_, why in refused)
+    newest = {}
+    for line in lines:
+        newest[line["id"]] = line
+    same, chunks, objs = [], [], []
+    for id_ in ids:
+        old = newest.get(id_)
+        if old is not None and old["revision"] == revision and target_of(old) == target:
+            same.append(id_)
+            continue
+        data = line_bytes(key, id_, revision, date, target)
+        chunks.append(data)
+        objs.append(json.loads(data.decode("utf-8")))
+    if chunks and not dry:
+        try:
+            append(place.log, b"".join(chunks))
+        except OSError as exc:
+            raise Refusal("%s: cannot append to the allocation log (%s)"
+                          % (reqlint.shown(place.log, None), exc.strerror or str(exc)),
+                          "write_failed")
+    if as_json:
+        return 0, json.dumps(_answer(key, revision, bool(chunks) and not dry, place.log, objs,
+                                     same), ensure_ascii=True) + "\n"
+    out = []
+    if same:
+        out.append("allocation: %s: left out, its newest line already says this at revision "
+                   "%d: %s" % (key, revision, " ".join(same)))
+    if chunks:
+        out.append("allocation: %s revision %d: %s %s to %s"
+                   % (key, revision, " ".join(o["id"] for o in objs),
+                      "would be appended" if dry else "appended", shown_path(place.log)))
+    else:
+        out.append("allocation: %s revision %d: nothing to write" % (key, revision))
+    return 0, "\n".join(out) + "\n"
+
+
+def main(argv, out, err, env=None):
+    env = os.environ if env is None else env
+    argv = list(argv)
+    try:
+        code, text = run_write(argv, env)
+    except Refusal as exc:
+        if "--json" in argv:
+            reqlint.write(out, error_object(WRITE_SCHEMA, exc))
+        reqlint.write(err, "allocation: %s\n" % exc.message)
+        return 2
+    reqlint.write(out, text)
+    return code
