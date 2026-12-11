@@ -249,7 +249,7 @@ def _answer(key, revision, previous, written, copy, log, cut, held, answered):
 
 
 def run(argv, env):
-    """(exit, stdout text, stderr text); raises Refusal for exit 2."""
+    """(exit, stdout text); raises Refusal for exit 2."""
     path, dry, as_json = parse_args(argv)
     date = today(env)
     real = os.path.realpath(path)
@@ -291,12 +291,12 @@ def run(argv, env):
             obj["refused"] = refused
             if refused == "lint":
                 obj["findings"] = findings
-            return 1, json.dumps(obj, ensure_ascii=True) + "\n", ""
+            return 1, json.dumps(obj, ensure_ascii=True) + "\n"
         if refused == "lint":
-            return 1, reqlint.report(path, doc, findings, False), ""
+            return 1, reqlint.report(path, doc, findings, False)
         reason = ("the status is draft; the intake takes a ready revision" if refused == "draft"
                   else "revision %d is not above the last taken in, %d" % (revision, previous))
-        return 1, "intake: %s: %s\n" % (reqlint.shown(path, None), reason), ""
+        return 1, "intake: %s: %s\n" % (reqlint.shown(path, None), reason)
     parts = reqlint.digests(doc)
     order, classes, held = delta(parts, history)
     if not dry:
@@ -310,7 +310,7 @@ def run(argv, env):
         cut = dict((kind, [i for i in order if classes[i] == kind]) for kind in CLASSES)
         obj = _answer(key, revision, previous, not dry, copy, log, cut, held,
                       parts["answered"])
-        return 0, json.dumps(obj, ensure_ascii=True) + "\n", ""
+        return 0, json.dumps(obj, ensure_ascii=True) + "\n"
     lines = []
     for kind in CLASSES:
         ids = [i for i in order if classes[i] == kind]
@@ -319,7 +319,7 @@ def run(argv, env):
     lines.append("intake: %s revision %d %s (last %s): %s"
                  % (key, revision, "would be taken in" if dry else "taken in",
                     "none" if previous is None else previous, shown_path(copy)))
-    return 0, "\n".join(lines) + "\n", ""
+    return 0, "\n".join(lines) + "\n"
 
 
 def error_object(schema, exc):
@@ -331,13 +331,11 @@ def error_object(schema, exc):
 def main(argv, out, err, env=None):
     env = os.environ if env is None else env
     try:
-        code, text, more = run(list(argv), env)
+        code, text = run(list(argv), env)
     except Refusal as exc:
         if "--json" in argv:
             reqlint.write(out, error_object(SCHEMA, exc))
         reqlint.write(err, "intake: %s\n" % exc.message)
         return 2
     reqlint.write(out, text)
-    if more:
-        reqlint.write(err, more)
     return code
