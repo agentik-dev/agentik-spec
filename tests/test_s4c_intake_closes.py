@@ -215,6 +215,19 @@ class Line4CutBetweenTheWrites(Closes):
                          [(3, DATE_OF_TWO), (3, DATE_OF_TWO)])
         props().read_log(self.plog, "loans")
 
+    def test_a_close_written_late_holds_the_revision_and_the_date_of_one_intake_line(self):
+        self.taken(desk(1))
+        self.taken(desk(2), AGENTIK_SPEC_DATE="2026-12-02")
+        self.taken(revised(TWO, 3), AGENTIK_SPEC_DATE="2026-12-03")
+        self.write(self.plog, records() + record(3, "remark", [], None, 3))
+        p = self.intake(revised(TWO, 4), "--dry-run", "--json", AGENTIK_SPEC_DATE="2026-12-07")
+        self.assertEqual([(c["revision"], c["date"]) for c in json.loads(p.stdout)["closed"]],
+                         [(3, "2026-12-03"), (3, "2026-12-03")])
+        self.taken(revised(TWO, 4), AGENTIK_SPEC_DATE="2026-12-07")
+        self.assertEqual([(c["id"], c["revision"], c["date"]) for c in self.closes()],
+                         [("P1", 3, "2026-12-03"), ("P2", 3, "2026-12-03")])
+        props().read_log(self.plog, "loans")
+
 
 DATE_OF_TWO = "2026-12-01"
 

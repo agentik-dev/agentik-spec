@@ -365,14 +365,17 @@ def _closes(plog, key, history, lines, dry):
     or as they would be written: the close objects."""
     from . import proposals
     if dry:
+        dates = {line["revision"]: line["date"] for line in history}
         floor, found = lines[-1]["revision"] if lines else 1, []
         for c in owed_closes(history, lines):
+            date = c["date"] if c["revision"] >= floor else dates.get(floor, c["date"])
             floor = max(c["revision"], floor)
-            found.append(json.loads(proposals.close_bytes(key, c["id"], floor, c["date"],
+            found.append(json.loads(proposals.close_bytes(key, c["id"], floor, date,
                                                           c["closed"], c.get("as"),
                                                           c.get("text"))))
         return found
-    return proposals.write_closes(plog, key, lambda now: owed_closes(history, now))
+    return proposals.write_closes(plog, key, lambda now: owed_closes(history, now),
+                                  {line["revision"]: line["date"] for line in history})
 
 
 def _said(closes):

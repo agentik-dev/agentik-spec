@@ -436,12 +436,13 @@ def _write_record(path, key, revision, make):
         os.close(fd)
 
 
-def write_closes(path, key, owed):
+def write_closes(path, key, owed, dates=None):
     """Under the log's lock, as `raise` holds it: the log read again, the closes `owed(lines)`
     gives appended by one write and synced; the close objects written, in that order. A close
     is never written below the log's last revision: its revision is raised to that line's,
-    which only a log written before the intake wrote closes needs. A refusal or a failure writes
-    nothing, and a log this call made is removed again while it is empty."""
+    which only a log written before the intake wrote closes needs, and its date is then the one
+    `dates` (revision: the intake line's date) holds for that revision. A refusal or a failure
+    writes nothing, and a log this call made is removed again while it is empty."""
     try:
         fd, made = _held(path)
     except OSError as exc:
@@ -453,6 +454,8 @@ def write_closes(path, key, owed):
         closes = []
         for close in owed(lines):
             close = dict(close)
+            if close["revision"] < floor:
+                close["date"] = (dates or {}).get(floor, close["date"])
             floor = close["revision"] = max(close["revision"], floor)
             closes.append(close)
         if closes:

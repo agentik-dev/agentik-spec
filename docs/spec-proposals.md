@@ -195,7 +195,8 @@ owes, so the same command run again writes them with no new revision, and so doe
 revision's intake. The append holds the log's exclusive `flock` and reads the log again under it,
 as `raise` does, so a `raise` at the same moment loses no line and no close is written twice. A
 close is never written below the log's last line: its revision is raised to that line's, which
-only a log written before the intake wrote closes needs.
+only a log written before the intake wrote closes needs, and a close written late is recorded
+at the log's last revision with the date of that revision's intake line.
 
 A line dropped from the file before any intake saw it leaves its proposal open, to be answered
 again. A line that stays in the file after its close passes the lint, since it gives the close's
