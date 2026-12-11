@@ -1358,6 +1358,19 @@ VERBS = {"propose": cmd_propose, "accept": cmd_accept, "reject": cmd_reject,
          "render": cmd_render, "statements": cmd_statements, "adopt": cmd_adopt}
 
 
+def _next_value(verb, name, words):
+    """The value of option `name` given without `=`: the next word, taken from `words`. A
+    next word that starts with `--` is another option, not a value; `--name=VALUE` holds such
+    a value."""
+    if not words:
+        raise Refusal("%s: %s needs a value; agentik spec %s --help" % (verb, name, verb))
+    if words[0].startswith("--"):
+        raise Refusal("%s: %s needs a value and the next word is `%s`; write %s=VALUE for a "
+                      "value that starts with `--`; agentik spec %s --help"
+                      % (verb, name, reqlint.shown(words[0]), name, verb))
+    return words.pop(0)
+
+
 def parse_args(verb, argv):
     valued, flags, takes_numbers = OPTIONS[verb]
     repeated = REPEATED.get(verb, {})
@@ -1373,20 +1386,14 @@ def parse_args(verb, argv):
             name, value = word.split("=", 1)
         if name in repeated:
             if value is None:
-                if not words:
-                    raise Refusal("%s: %s needs a value; agentik spec %s --help"
-                                  % (verb, name, verb))
-                value = words.pop(0)
+                value = _next_value(verb, name, words)
             opts[repeated[name]].append(value)
         elif name in valued:
             key = valued[name]
             if opts[key] is not None:
                 raise Refusal("%s: %s is given twice; agentik spec %s --help" % (verb, name, verb))
             if value is None:
-                if not words:
-                    raise Refusal("%s: %s needs a value; agentik spec %s --help"
-                                  % (verb, name, verb))
-                value = words.pop(0)
+                value = _next_value(verb, name, words)
             opts[key] = value
         elif name in flags and value is None:
             if opts[flags[name]]:
