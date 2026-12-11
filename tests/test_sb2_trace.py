@@ -572,6 +572,34 @@ class AdoptedTags(Base):
             self.assertNotIn(tag, out + err)
             self.assertNotIn("old.feature", out + err)
 
+    def own_tag(self, front, source, tag):
+        """The fixture under `front`, its diag.feature the `source`, `tag` on its feature;
+        `trace --lint` exits 0 and names no tag `tag`; the tag as `read_tags` reads it."""
+        self.fixture()
+        self.front(*front)
+        self.write("features/diag.feature", source.replace("@milestone-2",
+                                                           "@milestone-2 " + tag))
+        opened(self.repo, 2)
+        code, out, err = self.run_cli("trace", "--lint")
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn(tag, out + err)
+        found = trace.read_tags((tag,), trace.settings(self.read("SPEC.md"), self.repo).tags)
+        self.assertEqual(found.bad, ())
+        return found
+
+    def test_a_pending_tag_of_the_store_that_starts_with_a_default_name(self):
+        found = self.own_tag(("tag-adr: adr", "tag-pending: spec-wip"), self.SOURCE_DIAG.replace(
+            "@reverses-adr-", "@reverses-spec-"), "@spec-wip")
+        self.assertEqual((found.pending, found.manual), (True, False))
+        self.assertEqual(self.ok("trace").splitlines()[0],
+                         "9.1   pending   features/diag.feature:7, :15")
+
+    def test_a_manual_tag_of_the_store_that_starts_with_a_default_name(self):
+        found = self.own_tag(("tag-reverses: reverses-adr", "tag-manual: reverses-spec-manual"),
+                             DIAG.replace("@reverses-spec-", "@reverses-adr-"),
+                             "@reverses-spec-manual")
+        self.assertEqual((found.pending, found.manual), (False, True))
+
 
 class WholeFlags(Base):
     """A flag is given by its whole name: an abbreviation is a usage error."""
