@@ -45,7 +45,7 @@ FORMS = {"statements": (STATEMENT, "<repo>/<N.K>"), "choices": (CHOICE, "<repo>/
 KNOWN = frozenset(FIELDS + TARGETS)
 TAKES = ("sentence", "quality")
 
-Place = collections.namedtuple("Place", "holder folder keydir intake log")
+Place = collections.namedtuple("Place", "holder folder keydir intake log proposals")
 
 
 # ---- the line ----------------------------------------------------------------------------
@@ -225,9 +225,10 @@ def place_of(start, key, holder=None):
     folder = os.path.join(holder, "requirements")
     keydir = os.path.join(folder, key)
     place = Place(holder, folder, keydir, os.path.join(keydir, "intake.jsonl"),
-                  os.path.join(keydir, LOG))
+                  os.path.join(keydir, LOG), os.path.join(keydir, "proposals.jsonl"))
     for what, where in (("the folder", keydir), ("the intake log", place.intake),
-                        ("the allocation log", place.log)):
+                        ("the allocation log", place.log),
+                        ("the proposals log", place.proposals)):
         if os.path.lexists(where) and not within(folder, where):
             raise Refusal("%s %s leads out of %s through a link"
                           % (what, reqlint.shown(where, None), reqlint.shown(folder, None)),
