@@ -205,14 +205,14 @@ def read_log(path, key):
 
 # ---- the place ---------------------------------------------------------------------------
 
-def place_of(start, key):
-    """The records holder found from the folder `start` and the paths of `key` in it; a
-    Refusal (exit 2) for a key that is no key, no holder, no folder of the key, or a folder or
-    log that leads out of `requirements/` through a link."""
+def place_of(start, key, holder=None):
+    """The records holder found from the folder `start` (or `holder`, where it is given) and
+    the paths of `key` in it; a Refusal (exit 2) for a key that is no key, no holder, no folder
+    of the key, or a folder or log that leads out of `requirements/` through a link."""
     if not reqlint.KEY_VALUE.match(key):
         raise Refusal("`%s` is no key: lower-case letters, digits and `-`, a letter first"
                       % reqlint.shown(key), "bad_place")
-    holder = holder_of(start)
+    holder = holder or holder_of(start)
     folder = os.path.join(holder, "requirements")
     keydir = os.path.join(folder, key)
     place = Place(holder, folder, keydir, os.path.join(keydir, "intake.jsonl"),
@@ -419,6 +419,61 @@ def run_write(argv, env):
     else:
         out.append("allocation: %s revision %d: nothing to write" % (key, revision))
     return 0, "\n".join(out) + "\n"
+
+
+# ---- the due revision --------------------------------------------------------------------
+
+DUE_CLASSES = ("added", "reworded", "group changed", "released")
+Due = collections.namedtuple("Due", "id due line held")
+
+
+def file_order(id_):
+    """A sentence's or a quality's place in a requirements file: the sentences by group and
+    number, then the qualities."""
+    if reqlint.kind_of(id_) == "sentence":
+        group, n = id_.split(".", 1)
+        return (0, int(group[1:]), int(n))
+    return (1, int(id_[1:]), 0)
+
+
+def due_of(history, lines):
+    """Each sentence and quality of the intake log's last line, in file order, as a `Due`: its
+    due revision (the newest revision whose delta classes it added, reworded, group changed or
+    released, by replaying `intake.delta` over the log), its line in force (the newest line
+    for it at that revision or a later one) or None, and the questions of the last line that
+    hold it. A line below the due revision, and a line for an id not in the answer, are
+    history."""
+    if not history:
+        return []
+    due = {}
+    for i, line in enumerate(history):
+        _order, classes, _held = intake.delta(line, history[:i])
+        for id_, kind in classes.items():
+            if kind in DUE_CLASSES:
+                due[id_] = line["revision"]
+    last, gone = history[-1], removed_at(history)
+    ids = sorted((id_ for id_ in last["ids"]
+                  if reqlint.kind_of(id_) in TAKES and id_ not in gone), key=file_order)
+    force = {}
+    for line in lines:
+        id_ = line["id"]
+        if id_ in due and line["revision"] >= due[id_]:
+            force[id_] = line
+    return [Due(id_, due.get(id_, last["revision"]), force.get(id_),
+                held_by(id_, last.get("questions"))) for id_ in ids]
+
+
+def state_of(item):
+    """An id's state for the check: held, owed, or what its line in force sends it to."""
+    if item.held:
+        return "held"
+    if item.line is None:
+        return "owed"
+    if "statements" in item.line:
+        return "allocated"
+    if "choices" in item.line:
+        return "choices"
+    return "deferred" if "deferred" in item.line else "proposal"
 
 
 def main(argv, out, err, env=None):
