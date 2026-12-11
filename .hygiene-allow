@@ -11,6 +11,7 @@ plugin/.claude-plugin/plugin.json: person  # the author field keeps the owner's 
 CLAUDE.md: sibling  # the block the ledger tool renders names the tool
 DECISIONS.md: sibling  # the ledger's generated view names the tool
 decisions/*: sibling  # the ledger's log and its ADR files
+decisions/proposed/*: sibling  # draft ADRs
 Makefile: sibling  # the ledger target runs the ledger tool's render --check
 scripts/doclint: renamed  # not vendored in r1, byte-identical across the repos
 .hygiene-allow: sibling  # this file names the ledger tool's paths
