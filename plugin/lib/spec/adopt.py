@@ -199,7 +199,7 @@ class Move:
         return last
 
     def _replay(self, log, sources):
-        events, upto = [], [0]
+        events, upto, self.accept_logs = [], [0], {}
         for index, item in enumerate(log, 1):
             event = item["event"]
             kind = event.get("event")
@@ -215,6 +215,7 @@ class Move:
             elif kind in speclog.MILESTONE_EVENTS:
                 moved = dict(event)
                 if kind == "milestone-accept":
+                    self.accept_logs[moved.get("milestone")] = moved.get("log")
                     if speclog._count(moved.get("log")) and moved["log"] < index:
                         moved["log"] = upto[moved["log"]]
                     elif speclog._count(moved.get("log")):
@@ -324,12 +325,21 @@ class Move:
             if item["title"] != title or where(item["open"]) != (opened and opened[0]):
                 found.append("milestone %d: its open line differs from the export's" % number)
             if where(item["accept"]) != (accepted and accepted[0]) or (
-                    accepted and item["log"] is not None
-                    and self.upto[min(item["log"], len(self.upto) - 1)] != accepted[1]["log"]):
+                    item["accept"] is not None and self._log_differs(item, accepted)):
                 found.append("milestone %d: its accept line differs from the export's" % number)
         for number in sorted(set(self.state.milestones) - listed):
             found.append("milestone %d: the log names it, and milestones does not" % number)
         return found
+
+    def _log_differs(self, item, accepted):
+        """True where the `log` of a milestone the export gives as accepted is not, as given,
+        its accept line's `log`, or is null, negative or past the export's log, or where the
+        accept line written does not stand at its moved position."""
+        given, theirs = item["log"], self.accept_logs.get(item["milestone"])
+        if not (speclog._count(given) and speclog._count(theirs)) \
+                or given >= len(self.upto) or given != theirs:
+            return True
+        return bool(accepted) and self.upto[given] != accepted[1]["log"]
 
 
 def record_text(item, source):

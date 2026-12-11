@@ -284,6 +284,49 @@ class TheRefusals(Adopt):
         self.assertEqual(stat.S_IMODE(os.stat(self.repo).st_mode), 0o555)
 
 
+class TheCheckOfTheMove(Adopt):
+    """R6, one part at a time: an export changed in that one part is exit 1, its line names
+    the id or the number, and the checkout's listing and bytes are equal before and after."""
+
+    def differs(self, base, change, said):
+        data = load(base)
+        change(data)
+        p = self.refused(["adopt", self.save(data)], 1, said)
+        self.assertNotIn("Traceback", p.stderr.decode("utf-8"))
+
+    def test_the_milestones_log_is_compared_as_given(self):
+        for value in (None, -2, -1, 1):
+            with self.subTest(log=value):
+                self.differs(ONE, lambda d: d["milestones"][0].update(log=value),
+                             "adopt: milestone 0: its accept line differs from the export's")
+        data = load(ONE)
+        data["milestones"][0]["log"] = 2
+        text = json.dumps(data).replace('"log": 2}', '"log": 1.5}')
+        self.assertIn('"log": 1.5}', text)
+        self.refused(["adopt", self.save(text.encode("utf-8"))], 2, "the number 1.5 is no "
+                     "integer")
+
+    def test_a_statement_in_force_that_the_replay_does_not_hold(self):
+        self.differs(NINE, lambda d: d["in_force"].append(
+            {"id": "9.7", "text": "`spoold` MUST log.", "adr": 9, "area": "Queue"}),
+            "adopt: statement 9.7: in force in the export, and not after the replay")
+
+    def test_a_removed_entrys_how_by_and_into(self):
+        for key, value in (("how", "replaces"), ("by", 9), ("into", ["7.2"])):
+            with self.subTest(key=key):
+                self.differs(NINE, lambda d: d["removed"][1].update({key: value}),
+                             "adopt: statement 3.1: its removal's %s differs from the "
+                             "export's" % key)
+
+    def test_a_records_status(self):
+        self.differs(NINE, lambda d: d["adrs"][2].update(status="accepted"),
+                     "adopt: ADR 3: the replay makes it superseded, and the export accepted")
+
+    def test_a_milestones_title(self):
+        self.differs(ONE, lambda d: d["milestones"][0].update(title="another title"),
+                     "adopt: milestone 0: its open line differs from the export's")
+
+
 class TheStore(Adopt):
     def test_an_export_with_no_statement(self):
         data = export([ledger_adr(1, [], prose=True)], [event("accept", 1)], [], next_=4)
