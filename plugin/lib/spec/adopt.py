@@ -150,7 +150,10 @@ class Move:
         self.adrs = adrs
         last_source = self._check_log(export["log"])
         for number, item in sorted(adrs.items()):
-            why = ("prose" if item["prose"] else "rejected" if item["status"] == "rejected"
+            # a touched ADR gets its record in prose or not: one converted to no statement
+            # is exported in prose, and its lines add and retire `N.0`
+            why = ("prose" if item["prose"] and number not in self.touched
+                   else "rejected" if item["status"] == "rejected"
                    else None if item["statements"] or item["retires"]
                    or number in self.touched else "no statement")
             if why:
