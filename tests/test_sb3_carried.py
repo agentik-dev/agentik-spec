@@ -1,8 +1,11 @@
 """The proof tests that waited for `adopt`, carried with their stores made by `adopt` from an
 export the test writes: the ledger tool's milestone-row tests. R2 (`--manual`), R3 (a milestone
 accepted twice) and R4 (the refusals before the lock end with `nothing written`) use sb2's
-fixtures A to D, each record taken over from an export of ADRs 3, 4 and 9. M1R1 uses the
-ledger tool's fixture L, its import and its conversion of ADRs 2 and 3, as an export.
+fixtures A to D, each record taken over from an export of ADRs 3, 4 and 9, as do M1R4Row7
+(what the milestone module reaches), M1R5 (a submodule below the features folder) and C5R3 (a
+nested repository there). M1R1, C5R1 and C5R2 use the ledger tool's fixture L, its import and
+its conversion of ADRs 2 and 3, as an export. The 25 tests of the ledger tool's m1 and c5
+milestone rows are here, each under its own name.
 """
 
 import json
@@ -12,10 +15,10 @@ import tempfile
 
 from spec import adopt, record as rec
 from spec import speclog
-from tests.test_sb2_milestone_accept import Base as AcceptBase
+from tests.test_sb2_milestone_accept import EXTRA, Base as AcceptBase, process_reaches
 from tests.test_sb2_milestone_open import ACCEPT1, OPEN1, git
 from tests.test_sb2_trace import ADR3, ADR4, ADR9, DIAG, DUMPS
-from tests.sb2_fixture import snapshot
+from tests.sb2_fixture import make, snapshot
 
 TAGS = {"tag-adr": "spec", "tag-reverses": "reverses-spec", "tag-milestone": "milestone",
         "tag-pending": "pending", "tag-manual": "manual"}
@@ -376,3 +379,291 @@ class M1R1(Conversion):
         self.assertNotIn("2.4", out)
         self.commit()
         self.milestone("accept", "2", "--source", SOURCE, "--no-results")
+
+
+def out_of(repo, *argv):
+    """What git prints to stdout in `repo`."""
+    return subprocess.run(["git", "-C", repo] + list(argv), check=True, capture_output=True,
+                          text=True).stdout
+
+
+def retiring(ident):
+    """Spec record 9 with its statement 9.1 and `retires ident`."""
+    return make(9, ["- 9.1 `spoold` MUST read its limits from `spoold.conf`.",
+                    "- retires %s" % ident], area="Build", title="Limits as set")
+
+
+def _committed_repo(path, name, text):
+    """A new repo at `path` with one committed file `name`."""
+    os.makedirs(path)
+    with open(os.path.join(path, name), "w", encoding="utf-8") as handle:
+        handle.write(text)
+    git(path, "init", "-q", "-b", "main")
+    git(path, "add", name)
+    git(path, "-c", "user.name=t", "-c", "user.email=t", "commit", "-q", "-m", name)
+
+
+class C5Fixture(Conversion):
+    """Fixture L with milestone 1 accepted, and its conversion of ADR 2, taken over by
+    `adopt`; the spec log read and written by hand."""
+
+    def events(self):
+        return speclog.read(self.log)
+
+    def put(self, events):
+        with open(self.log, "w", encoding="utf-8") as handle:
+            handle.write("".join(speclog.line(event) + "\n" for event in events))
+
+    def clean(self):
+        code, out, err = self.run_cli("render", "--check")
+        self.assertEqual(code, 0, out + err)
+
+
+class C5R1(C5Fixture):
+    """The ledger tool's c5 R1: a hand-edited log, lint clean, with spec record 2's import
+    line after milestone 1's acceptance owes what the log `adopt` writes owes, where that
+    import line is first."""
+
+    def moved(self, events):
+        """`events` with spec record 2's import line moved after milestone 1's acceptance,
+        and that acceptance's `log` one less, so the lint stays clean."""
+        events = [dict(event) for event in events]
+        at = next(n for n, e in enumerate(events) if e["event"] == speclog.ADOPT
+                  and e["as"] == "import" and e["spec"] == 2)
+        line = events.pop(at)
+        accept = next(n for n, e in enumerate(events) if e["event"] == "milestone-accept")
+        events[accept]["log"] -= 1
+        events.insert(accept + 1, line)
+        return events
+
+    def views(self, *numbers):
+        """What `log --milestone 1` prints but its accept line, whose `log` the edit
+        changes, and what `milestone open M` prints for each M of `numbers`."""
+        log = "".join(line for line in self.log_of(1).splitlines(True)
+                      if " milestone-accept 1 " not in line)
+        return [log] + [self.milestone("open", str(m))[1] for m in numbers]
+
+    def both(self, *numbers):
+        """The views of the log in date order, then of the same log hand-edited."""
+        ordered = self.events()
+        before = self.views(*numbers)
+        self.put(self.moved(ordered))
+        self.clean()
+        after = self.views(*numbers)
+        self.put(ordered)
+        return before, after
+
+    def test_r1_an_import_after_an_acceptance_owes_as_in_date_order(self):
+        self.first()
+        self.milestone("open", "2", "--title", "Second")
+        before, after = self.both(2)
+        self.assertIn("2.0   in force\n", before[0])
+        self.assertNotIn("since", before[1])
+        self.assertEqual(after, before)
+
+    def test_r1_after_the_conversion_the_next_milestone_owes_as_in_date_order(self):
+        self.first(("open", 2, "Second"), ("convert",))
+        self.milestone("open", "3", "--title", "Third")
+        before, after = self.both(2, 3)
+        self.assertNotIn("since", before[1])
+        self.assertEqual(before[2].splitlines()[1:5], [
+            "added since milestone 1's acceptance:", "2.4   uncited",
+            "removed since milestone 1's acceptance:", DROPPED])
+        self.assertEqual(after, before)
+
+
+class C5R2(C5Fixture):
+    """The ledger tool's c5 R2: `retires 2.4` after the conversion: 2.4, never delivered,
+    leaves the owed set; a statement the conversion took from 2.0 stays owed once retired."""
+
+    def retire(self, ident):
+        self.accept(9, retiring(ident))
+        code, out, err = self.run_cli("render")
+        self.assertEqual(code, 0, out + err)
+        self.clean()
+        self.commit()
+
+    def test_r2_a_retired_statement_never_delivered_is_not_owed(self):
+        self.first(("convert",))
+        self.retire("2.4")
+        out = self.milestone("open", "2", "--title", "Second")[1]
+        self.assertEqual(out.splitlines()[1:5],
+                         ["added since milestone 1's acceptance:", "9.1   uncited",
+                          "removed since milestone 1's acceptance:", DROPPED])
+        self.assertNotIn("2.4", out)
+        skeleton = self.milestone("open", "2", "--skeleton")[1]
+        self.assertNotIn("2.4", skeleton)
+        self.write("features/limits.feature", LIMITS + REVERSAL)
+        self.commit()
+        self.milestone("accept", "2", "--source", SOURCE, "--no-results")
+
+    def test_r2_a_retired_statement_taken_from_2_0_stays_owed(self):
+        self.first(("convert",))
+        self.retire("2.1")
+        out = self.milestone("open", "2", "--title", "Second")[1]
+        self.assertIn("2.1   retired by spec record 9", out)
+        self.assertIn(DROPPED + "\n", out)
+
+
+class M1R4Row7(Base):
+    """The ledger tool's m1 R4, row 7: what the milestone module calls and reaches, not its
+    import lines alone; the module that holds the bounded git call is `store` here."""
+
+    def test_r4_row_7_reads_what_the_module_calls(self):
+        from spec import milestone
+        with open(milestone.__file__, encoding="utf-8") as handle:
+            source = handle.read()
+        self.assertEqual(process_reaches(source), [])
+        for call in ("store.subprocess.run(['true'])", "os.system('true')",
+                     "store.os.posix_spawn('true', ['true'], {})", "os.execv('x', ['x'])",
+                     "store.subprocess.TimeoutExpired.run()", "subprocess.Popen(['x'])"):
+            self.assertEqual(len(process_reaches(source + "\n\ndef _x():\n    %s\n" % call)),
+                             1, call)
+        self.assertEqual(process_reaches(source + "\nimport subprocess\n"), ["subprocess"])
+
+    def test_r4_n5_row_7_counts_a_relative_import(self):
+        """A relative import of a module that starts a process is counted, with no error."""
+        self.assertEqual(process_reaches("from . import subprocess\n"), [".subprocess"])
+        self.assertEqual(process_reaches("from .. import pty, store\n"), ["..pty"])
+        self.assertEqual(process_reaches("from .store import subprocess\n"),
+                         [".store.subprocess"])
+        self.assertEqual(process_reaches("from . import store\n"), [])
+
+
+class M1R5(Base):
+    """The ledger tool's m1 R5: a `.feature` file below a submodule, asked of the
+    submodule's own repo."""
+
+    def submodule(self, *files):
+        lib = os.path.join(self.tmp, "lib")
+        os.makedirs(lib)
+        for name, text in (("sub.feature", EXTRA),) + files:
+            with open(os.path.join(lib, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+        git(lib, "init", "-q", "-b", "main")
+        git(lib, "add", ".")
+        git(lib, "-c", "user.name=t", "-c", "user.email=t", "commit", "-q", "-m", "lib")
+        git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib,
+            "features/lib")
+        self.committed()
+        return os.path.join(self.repo, "features", "lib")
+
+    def test_r5_a_submodule_changed_in_another_file(self):
+        self.build_d()
+        lib = self.submodule(("notes.txt", "notes\n"))
+        with open(os.path.join(lib, "notes.txt"), "a", encoding="utf-8") as handle:
+            handle.write("more\n")
+        self.accepted("--no-results")
+
+    def test_r5_a_submodule_whose_last_feature_is_deleted(self):
+        for how in ("working tree", "git rm"):
+            with self.subTest(how=how):
+                self.build_d()
+                lib = self.submodule()
+                if how == "git rm":
+                    git(lib, "rm", "-q", "sub.feature")
+                else:
+                    os.remove(os.path.join(lib, "sub.feature"))
+                self.assertEqual(self.reasons("--no-results"),
+                                 ["features/lib/sub.feature is deleted"])
+
+    def test_r5_a_submodule_at_another_commit(self):
+        self.build_d()
+        lib = self.submodule()
+        with open(os.path.join(lib, "sub.feature"), "a", encoding="utf-8") as handle:
+            handle.write("    And one more step\n")
+        git(lib, "-c", "user.name=t", "-c", "user.email=t", "commit", "-q", "-a", "-m", "more")
+        self.assertEqual(self.reasons("--no-results"), ["features/lib/sub.feature is modified"])
+
+    def commit_in(self, lib, message):
+        git(lib, "-c", "user.name=t", "-c", "user.email=t", "commit", "-q", "-a", "-m", message)
+
+    def test_r5_b1_a_submodule_moved_by_another_file(self):
+        """A submodule moved to a commit that changes `notes.txt` alone reads no `.feature`
+        file below it modified."""
+        self.build_d()
+        lib = self.submodule(("notes.txt", "notes\n"))
+        with open(os.path.join(lib, "notes.txt"), "a", encoding="utf-8") as handle:
+            handle.write("more\n")
+        self.commit_in(lib, "notes")
+        self.assertEqual(out_of(lib, "status", "--porcelain") or "", "")
+        self.accepted("--no-results")
+
+    def test_r5_b1_a_moved_submodule_adds_or_deletes_a_feature(self):
+        """A file that differs between the recorded commit and the submodule's working tree
+        is read: one the new commit adds is modified, one it deletes is deleted."""
+        for how in ("adds", "deletes"):
+            with self.subTest(how=how):
+                self.build_d()
+                lib = self.submodule(("notes.txt", "notes\n"))
+                if how == "adds":
+                    with open(os.path.join(lib, "new.feature"), "w",
+                              encoding="utf-8") as handle:
+                        handle.write(EXTRA.replace("Feature: ", "Feature: New ", 1))
+                    git(lib, "add", "new.feature")
+                    want = ["features/lib/new.feature is modified"]
+                else:
+                    git(lib, "rm", "-q", "sub.feature")
+                    want = ["features/lib/sub.feature is deleted"]
+                self.commit_in(lib, how)
+                self.assertEqual(self.reasons("--no-results"), want)
+
+
+class C5R3(Base):
+    """The ledger tool's c5 R3: a nested repo below a features folder that no gitlink
+    records, untracked or ignored, is asked, so the deletion of its last `.feature` file is
+    seen."""
+
+    def nested(self, ignored):
+        lib = os.path.join(self.repo, "features", "lib")
+        os.makedirs(lib)
+        with open(os.path.join(lib, "sub.feature"), "w", encoding="utf-8") as handle:
+            handle.write(EXTRA)
+        git(lib, "init", "-q", "-b", "main")
+        git(lib, "add", ".")
+        git(lib, "-c", "user.name=t", "-c", "user.email=t", "commit", "-q", "-m", "lib")
+        if ignored:
+            with open(os.path.join(self.repo, ".gitignore"), "a", encoding="utf-8") as handle:
+                handle.write("features/lib/\n")
+            self.committed()
+        return lib
+
+    def test_r3_a_nested_repo_whose_last_feature_is_deleted(self):
+        for ignored in (False, True):
+            for how in ("working tree", "git rm"):
+                with self.subTest(ignored=ignored, how=how):
+                    self.build_d()
+                    lib = self.nested(ignored)
+                    if how == "git rm":
+                        git(lib, "rm", "-q", "sub.feature")
+                    else:
+                        os.remove(os.path.join(lib, "sub.feature"))
+                    self.assertEqual(self.reasons("--no-results"),
+                                     ["features/lib/sub.feature is deleted"])
+
+    def test_r3_a_gitlink_of_a_nested_repo_holds_an_untracked_file(self):
+        """`features/lib`, a nested repo no gitlink records, untracked or ignored, holds at
+        `sub` a gitlink with x.feature. No commit the acceptance records holds x.feature, so
+        it stays untracked."""
+        for ignored in (False, True):
+            with self.subTest(ignored=ignored):
+                self.build_d()
+                lib = os.path.join(self.repo, "features", "lib")
+                _committed_repo(lib, "notes.txt", "notes\n")
+                _committed_repo(os.path.join(lib, "sub"), "x.feature", EXTRA)
+                git(lib, "add", "sub")
+                git(lib, "-c", "user.name=t", "-c", "user.email=t", "commit", "-q", "-m", "sub")
+                if ignored:
+                    with open(os.path.join(self.repo, ".gitignore"), "a",
+                              encoding="utf-8") as handle:
+                        handle.write("features/lib/\n")
+                    self.committed()
+                self.assertEqual(self.reasons("--no-results"),
+                                 ["features/lib/sub/x.feature is untracked"])
+
+    def test_r3_a_nested_repo_with_the_deletion_committed_adds_no_reason(self):
+        self.build_d()
+        lib = self.nested(True)
+        git(lib, "rm", "-q", "sub.feature")
+        git(lib, "-c", "user.name=t", "-c", "user.email=t", "commit", "-q", "-m", "gone")
+        self.accepted("--no-results")
