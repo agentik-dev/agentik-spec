@@ -5,7 +5,8 @@ holds `.git`, then in that folder's parent; either of the two environment variab
 the search off. The file is read in a strict YAML subset (scalars, inline `[a, b]` lists,
 indented `- item` lists, and `- key: value` mappings under `preferred` and `retired`) with no
 external package. The form, the reader and the match are the ledger tool's, copied in
-behaviour; the two tools share no library.
+behaviour; the two tools share no library. A line ends at `\\n`, a trailing `\\r` stripped; a
+file with another line end is refused, since the ledger tool would read other lines from it.
 """
 
 import os
@@ -26,8 +27,13 @@ DEFAULT_ROW_CODE_PATTERN = (
 )
 
 
+# The characters on which `str.splitlines` ends a line, but `\n` and the `\r` of `\r\n`.
+OTHER_LINE_ENDS = re.compile("\r(?!\n)|[\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
+
+
 class Unreadable(ValueError):
-    """A vocabulary file that is not UTF-8, or whose pattern is no regular expression."""
+    """A vocabulary file that is not UTF-8, whose lines end in other than LF or CRLF, or whose
+    pattern is no regular expression."""
 
 
 def _unquote(raw):
@@ -197,17 +203,22 @@ def _compile(pattern, flags, path):
 
 def load_vocabulary(path):
     """[(pattern, label, fix, exceptions)] of the error-severity rules of the file at
-    `path`; [] where it cannot be opened. Unreadable where it is not UTF-8 or a pattern does
-    not compile."""
+    `path`; [] where it cannot be opened. Unreadable where it is not UTF-8, where its text
+    holds a line end other than LF or CRLF (a lone CR, VT, FF, FS, GS, RS, NEL, U+2028 or
+    U+2029, on which the ledger tool's reader ends a line and this one does not), or where a
+    pattern does not compile."""
     try:
         with open(path, "rb") as fh:
             data = fh.read()
     except OSError:
         return []
     try:
-        raw = parse_vocab_yaml(data.decode("utf-8"))
+        text = data.decode("utf-8")
     except UnicodeDecodeError:
         raise Unreadable("%s: the file is not UTF-8" % path)
+    if OTHER_LINE_ENDS.search(text):
+        raise Unreadable("%s: the file's lines must end in LF or CRLF" % path)
+    raw = parse_vocab_yaml(text)
     compiled = []
     for p in raw.get("preferred") or []:
         term = str(p.get("term") or "").strip()

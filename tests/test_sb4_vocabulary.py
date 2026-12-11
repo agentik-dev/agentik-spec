@@ -211,6 +211,32 @@ class TheStore(Temp):
                 self.refused(["accept", "1", "--preview"], 2, said)
                 self.refused(["accept", "1", "--source", SOURCE], 2, said)
 
+    def test_a_file_with_another_line_end_is_usage(self):
+        self.propose("Close", "Transport", CLOSES)
+        statement = ["propose", "--title", "Open", "--area", "Transport", "--statement",
+                     "`spoold` MUST open the window."]
+        for end in ("\r", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", " ", " "):
+            with self.subTest(end=end):
+                self.vocabulary(WINDOW.replace("\n", end))
+                for verb, argv in (("propose", statement),
+                                   ("accept", ["accept", "1", "--source", SOURCE])):
+                    p = self.refused(argv, 2, "")
+                    self.assertEqual(p.stderr.decode("utf-8"),
+                                     "%s: the vocabulary file %s: the file's lines must end "
+                                     "in LF or CRLF; nothing written\n"
+                                     % (verb, self.path(FILE)))
+
+    def test_lf_and_crlf_files_refuse_the_retired_term(self):
+        self.propose("Close", "Transport", CLOSES)
+        statement = ["propose", "--title", "Open", "--area", "Transport", "--statement",
+                     "`spoold` MUST open the window."]
+        for text in (WINDOW, WINDOW.replace("\n", "\r\n")):
+            with self.subTest(text=text):
+                self.vocabulary(text)
+                self.refused(statement, 1, "propose: Statement 2.1 is refused: the retired "
+                             "term 'window' (name the concrete phase). Nothing written.\n")
+                self.refused(["accept", "1", "--source", SOURCE], 1, SAID + "\n")
+
     def test_with_no_file_the_output_is_the_pins(self):
         self.propose("Close", "Transport", CLOSES)
         before = self.run_tool("accept", "1", "--preview")

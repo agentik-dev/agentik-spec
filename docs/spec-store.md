@@ -321,9 +321,11 @@ off.
 Only the sentence of a statement a record adds is matched, with its code spans and its
 double-quoted text set aside. A hit is a refusal of the precision check, `the retired term
 'X' (fix)`, wherever that check runs: `accept`, `accept --preview`, `propose` with
-`--statement` and the draft `accept --except` writes. `adopt` runs no such check. A file that is not UTF-8, or holds a pattern that
-is no regular expression, is exit 2; a store with no file behaves as it did before the file
-was read.
+`--statement` and the draft `accept --except` writes. `adopt` runs no such check. A file that
+is not UTF-8, whose lines end in other than LF or CRLF (a lone CR, a form feed, U+2028 and the
+other line ends of Python's `str.splitlines`), or that holds a pattern that is no regular
+expression, is exit 2 with one line naming the file, and nothing is written; a store with no
+file behaves as it did before the file was read.
 
 A worked example, after the one above, with this file at the checkout's top.
 
