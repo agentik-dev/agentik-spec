@@ -20,20 +20,20 @@ from . import cucumber, gherkin, speclog
 from . import record as rec
 from .store import FOLDER, Refusal, display, front_value, ident_key, read_text
 
-# the key naming the folders read, and its default
+# The key naming the folders read, and its default.
 FEATURES = "features"
-# (key, role, default name) of each tag
+# (key, role, default name) of each tag.
 TAG_KEYS = (("tag-adr", "adr", "spec"), ("tag-reverses", "reverses", "reverses-spec"),
             ("tag-milestone", "milestone", "milestone"), ("tag-pending", "pending", "pending"),
             ("tag-manual", "manual", "manual"))
 TAG_NAME = re.compile(r"[a-z][a-z0-9-]*\Z")
-# the tail of a citing or reversing tag, N or N.K, and of a milestone tag; at
-# most 9 digits a number, so a longer one is a malformed tail and never reaches int(); r1
-# a milestone is an integer from 0, since an existing product starts at milestone 0
+# The tail of a citing or reversing tag, N or N.K, and of a milestone tag; at
+# most 9 digits a number, so a longer one is a malformed tail and never reaches int().
+# A milestone is an integer from 0, since an existing product starts at milestone 0.
 CITATION = re.compile(r"[1-9][0-9]{0,8}(?:\.(?:0|[1-9][0-9]{0,8}))?\Z")
 MILESTONE = re.compile(r"(?:0|[1-9][0-9]{0,8})\Z")
 DIGITS = re.compile(r"[0-9]+\Z")
-# how a removal reads in its line
+# How a removal reads in its line.
 REMOVED = {"replaces": "replaced", "retires": "retired"}
 
 
@@ -59,7 +59,7 @@ def settings(text, base):
                           "relative to the store's top, separated by a comma and a space"
                           % raw)
         folders = tuple((os.path.normpath(os.path.join(base, part)), True) for part in parts)
-        # a folder named twice would be read twice
+        # A folder named twice would be read twice.
         for index, (folder, _) in enumerate(folders):
             if folder in [earlier for earlier, _ in folders[:index]]:
                 raise Refusal("trace: the key features names %s twice" % parts[index])
@@ -74,7 +74,7 @@ def settings(text, base):
             raise Refusal("trace: the keys %s and %s both name the tag %s; each needs its own"
                           % (owner[value], key, value))
         tags[role], owner[value] = value, key
-    # a bare tag that starts with a prefix tag's name and `-` would be read as both
+    # A bare tag that starts with a prefix tag's name and `-` would be read as both.
     for bare in ("pending", "manual"):
         for prefix in ("adr", "reverses", "milestone"):
             if tags[bare].startswith(tags[prefix] + "-"):
@@ -96,7 +96,7 @@ def milestone_number(text):
 
 
 class Tags(NamedTuple):
-    """what a test's tags say: the tails of its citing and reversing tags, its
+    """What a test's tags say: the tails of its citing and reversing tags, its
     milestones, whether it is pending or manual, and (tag, sentence) for each tag of a
     known name whose tail has another form."""
 
@@ -109,7 +109,7 @@ class Tags(NamedTuple):
 
 
 def read_tags(tags, names):
-    """the `Tags` of `tags`, each with its `@`, under the tag `names` {role: name}. A
+    """The `Tags` of `tags`, each with its `@`, under the tag `names` {role: name}. A
     tag matches the longest name it starts with, then a `-`; any other tag is ignored."""
     cites, reverses, milestones, bad = [], [], [], []
     roles = sorted(((names[role], role) for role in ("adr", "reverses", "milestone")),
@@ -147,7 +147,7 @@ def _default_name(tag, names):
 
 
 class Link(NamedTuple):
-    """one test and what it links to: `cited` the statements in force its citations
+    """One test and what it links to: `cited` the statements in force its citations
     resolve to, `reversed` the removed statements it reverses, `stale` the statements the
     log knows that a citation of it names and that resolve to nothing in force, less those
     it reverses; `unknown` each citation, N or N.K, that names nothing the log
@@ -188,13 +188,13 @@ def named(tail, state, numbers):
 
 
 def link(test, names, state, numbers):
-    """the `Link` of `test` under the tag `names`, against the fold `state` whose
+    """The `Link` of `test` under the tag `names`, against the fold `state` whose
     accepted ADRs are `numbers`."""
     tags = read_tags(test.tags, names)
     reverses = set()
     for tail in tags.reverses:
-        # a reworded statement's meaning is in force under its new identifier, so
-        # reversing it is no reversal
+        # A reworded statement's meaning is in force under its new identifier, so
+        # reversing it is no reversal.
         reverses |= {ident for ident in named(tail, state, numbers)
                      if ident in state.removed and not speclog.resolve(ident, state)}
     cited, stale, unknown = set(), [], []
@@ -273,7 +273,7 @@ def statement_line(ident, links, base, states=None):
 
 
 def live_lines(idents, state, links, base, states=None):
-    """the lines of the statements in force `idents`, the uncited ones of an ADR that
+    """The lines of the statements in force `idents`, the uncited ones of an ADR that
     holds `proof: none` apart, after `no proof expected:`; prints those a milestone
     added."""
     lines, apart = [], []
@@ -288,7 +288,7 @@ def live_lines(idents, state, links, base, states=None):
 
 
 def removed_line(ident, state, links, base):
-    """the line of the removed statement `ident` with its reversing tests."""
+    """The line of the removed statement `ident` with its reversing tests."""
     kind, _by, number = state.removed[ident]
     reversing = [found.test for found in links if ident in found.reversed]
     return "%s   %s by spec record %d; %s" % (
@@ -297,7 +297,7 @@ def removed_line(ident, state, links, base):
 
 
 def stale_lines(links, base):
-    """one line for each stale citation of each test, by path and line."""
+    """One line for each stale citation of each test, by path and line."""
     lines = []
     for found in sorted(links, key=lambda found: (found.test.path, found.test.line)):
         lines += ["stale: %s:%d cites %s" % (display(found.test.path, base), found.test.line,
@@ -306,7 +306,7 @@ def stale_lines(links, base):
 
 
 def statements(state, links, base, states=None):
-    """the lines of the statements view: each statement in force, the uncited ones of
+    """The lines of the statements view: each statement in force, the uncited ones of
     an ADR that holds `proof: none` apart, each removal but an unbuilt one, each stale
     test and statement."""
     lines = live_lines(state.live, state, links, base, states)
@@ -314,7 +314,7 @@ def statements(state, links, base, states=None):
     known = {ident for number in numbers for ident in state.records[number].adds}
     for ident in sorted(state.removed, key=ident_key):
         kind = state.removed[ident][0]
-        # a rewording keeps the meaning and owes no reversing test
+        # A rewording keeps the meaning and owes no reversing test.
         if kind in ("unbuilt", "rewords") or ident not in known:
             continue
         lines.append(removed_line(ident, state, links, base))
@@ -322,7 +322,7 @@ def statements(state, links, base, states=None):
 
 
 def milestone(number, names, links, base, out, states=None):
-    """the tests tagged as milestone `number`, each as `<path>:<line> <name>`, then the
+    """The tests tagged as milestone `number`, each as `<path>:<line> <name>`, then the
     statements they cite, each as the statements view prints it; with none, one line that says so."""
     tagged = sorted((found for found in links if number in found.tags.milestones),
                     key=lambda found: (found.test.path, found.test.line))
@@ -351,7 +351,7 @@ def tag_problems(tags, names, state, numbers):
                 yield tag, "The tag `%s` names no statement spec record %d added." % (tag, number)
             elif role == "reverses" and all(speclog.resolve(ident, state) for ident in found):
                 yield tag, _in_force(tag, tail, number, state)
-    # a milestone tag names a milestone that a line of the log opens
+    # A milestone tag names a milestone that a line of the log opens.
     opened = {number for number, (_title, line, _accept) in state.milestones.items() if line}
     for number in tags.milestones:
         if number not in opened:
@@ -360,7 +360,7 @@ def tag_problems(tags, names, state, numbers):
 
 
 def _in_force(tag, tail, number, state):
-    """sentence for a reversing tag whose statements are in force, a reworded one
+    """The sentence for a reversing tag whose statements are in force, a reworded one
     under the identifier that reworded it."""
     if "." not in tail:
         return "The tag `%s` names spec record %d, whose statements are all still in force." % (
@@ -372,7 +372,7 @@ def _in_force(tag, tail, number, state):
 
 
 def lint(problems, links, names, state, base, out, err):
-    """each problem of the files read and of their tags as `<path>:<line>: <sentence>`
+    """Each problem of the files read and of their tags as `<path>:<line>: <sentence>`
     on `out`, a tag once per file at the first test that carries it, exit 1; each stale
     test one warning on `err`; clean is silent, exit 0."""
     lines, seen = [relative(problem, base) for problem in problems], set()

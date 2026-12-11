@@ -508,7 +508,7 @@ class Unchanged(Base):
 
 
 class Tags(Base):
-    """, read through `read_tags` and `link`."""
+    """The tags, read through `read_tags` and `link`."""
 
     NAMES = {"adr": "spec", "reverses": "reverses-spec", "milestone": "milestone",
              "pending": "pending", "manual": "manual"}

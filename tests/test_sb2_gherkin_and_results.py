@@ -1,6 +1,6 @@
 """s4b: the S4 rows of the Gherkin reader, the
-results readers and `trace`. Each class is one ruling, ; each case rebuilds a
-review note's case from its words in a temp folder. The features are d64's spool daemon
+results readers and `trace`. Each class is one ruling; each case rebuilds a
+note's case from its words in a temp folder. The features are d64's spool daemon
 `spoold`, made up."""
 
 import gc
@@ -383,7 +383,7 @@ class B1(Folder):
 
 
 class N2(Folder):
-    """Review 1's , amending a result at an outline's own line passes no row; a failed
+    """A result amending an outline's own line passes no row; a failed
     one fails each row that has no result of its own, so a failure is never hidden."""
 
     def test_n2_a_failed_result_at_the_outline_line(self):

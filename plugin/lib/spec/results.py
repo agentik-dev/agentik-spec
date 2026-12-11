@@ -55,7 +55,7 @@ def _objects(holder, key, where):
 
 
 def _hook(entry):
-    """whether the `steps` entry `entry` is a hook, as Cucumber.js writes one:
+    """Whether the `steps` entry `entry` is a hook, as Cucumber.js writes one:
     `"hidden": true`, or the keyword `Before` or `After`."""
     keyword = entry.get("keyword")
     return entry.get("hidden") is True or (
@@ -135,14 +135,14 @@ def read_cucumber_json(text):
 
 
 def _path(uri):
-    """the path a report's `uri` names; a `file:` uri is read as its path."""
+    """The path a report's `uri` names; a `file:` uri is read as its path."""
     if uri.startswith("file:"):
         return unquote(urlsplit(uri).path)
     return uri
 
 
 def _against(root, path):
-    """the file `path` names, read against `root`: its (device, inode) by
+    """The file `path` names, read against `root`: its (device, inode) by
     `os.stat`, else, when no file is there, its real path."""
     path = os.path.join(root, path)
     try:

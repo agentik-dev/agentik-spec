@@ -18,17 +18,17 @@ from urllib.parse import unquote, urlsplit
 
 from .store import Refusal, display
 
-# the largest report read, in bytes; a report may embed screenshots
+# The largest report read, in bytes; a report may embed screenshots.
 MAX_BYTES = 32 * 1024 * 1024
-# an integer literal longer than this is kept as text, so no key holds a number that
-# int() refuses and an over-long `line` reads as no integer
+# An integer literal longer than this is kept as text, so no key holds a number that
+# int() refuses and an over-long `line` reads as no integer.
 DIGITS = 30
-# the UTF-8 byte order mark
+# The UTF-8 byte order mark.
 BOM = b"\xef\xbb\xbf"
 
 
 class Result(NamedTuple):
-    """one test of a report: the feature's `uri`, the element's `line`, and whether
+    """One test of a report: the feature's `uri`, the element's `line`, and whether
     each of its steps and hooks passed."""
 
     uri: str
@@ -64,7 +64,7 @@ def _load(path):
     if len(raw) > MAX_BYTES:
         raise Refusal("trace: %s: larger than %d bytes, the most a report may hold"
                       % (path, MAX_BYTES))
-    # a UTF-8 byte order mark at the start is skipped, as some writers on Windows add one
+    # A UTF-8 byte order mark at the start is skipped, as some writers on Windows add one.
     skip = len(BOM) if raw.startswith(BOM) else 0
     try:
         text = raw[skip:].decode("utf-8")
@@ -87,7 +87,7 @@ def _list(element, key, where, path):
 
 
 def read(path):
-    """the `Result` of each test element of the report at `path`, in its order. A
+    """The `Result` of each test element of the report at `path`, in its order. A
     `background` element is no test: its steps and hooks count with the next element of
     its feature. A feature without `elements` holds no test, and an element without
     `steps` is a test with no step, which failed. A Refusal names the file and what it
@@ -100,7 +100,7 @@ def read(path):
         where = "feature %d" % index
         if not isinstance(feature, dict):
             raise Refusal("trace: %s: %s is no object" % (path, where))
-        # godog omits `elements` from a feature with no scenario run
+        # Godog omits `elements` from a feature with no scenario run.
         uri, elements = feature.get("uri"), feature.get("elements", [])
         if type(uri) is not str:  # a _Long is a number kept as text
             raise Refusal("trace: %s: %s holds no string uri" % (path, where))
@@ -129,8 +129,8 @@ def read(path):
     return results
 
 
-# characters a uri is written with as `\uXXXX`, so that one note is one stderr line:
-# the C0 controls, U+007F, U+0085, the line and paragraph separators, and the surrogates
+# Characters a uri is written with as `\uXXXX`, so that one note is one stderr line:
+# the C0 controls, U+007F, U+0085, the line and paragraph separators, and the surrogates.
 _ESCAPED = frozenset(list(range(0x20)) + [0x7F, 0x85, 0x2028, 0x2029]
                      + list(range(0xD800, 0xE000)))
 
@@ -156,7 +156,7 @@ def _real(path):
 
 
 def _file(path):
-    """the file at `path`: its (device, inode) by `os.stat`, else, when no file is
+    """The file at `path`: its (device, inode) by `os.stat`, else, when no file is
     there, its real path, or None when no path can hold it."""
     try:
         info = os.stat(path)
@@ -166,7 +166,7 @@ def _file(path):
 
 
 def _named(uri, report, paths, tails):
-    """the files read, keys of `paths` {file: path} as `_file` gives them, that the
+    """The files read, keys of `paths` {file: path} as `_file` gives them, that the
     `uri` of the result file `report` names: at most one, or a Refusal naming them all,
     each path escaped as the uri is.
     A `file:` uri is read as its path. A relative uri names a file whose real path
@@ -209,7 +209,7 @@ def outcomes(tests, reports, read=()):
     line that names no test is one note."""
     paths, tails, places, seen = {}, {}, {}, {}
     for path in list(read) + [test.path for test in tests]:
-        # one file read under several paths is one key; each path is a tail
+        # One file read under several paths is one key; each path is a tail.
         one = _file(path)
         paths.setdefault(one, path)
         ends = tails.setdefault(one, [])

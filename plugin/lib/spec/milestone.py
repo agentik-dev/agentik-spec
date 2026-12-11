@@ -27,9 +27,9 @@ from .store import (GIT_TIMEOUT, Refusal, commit_texts, display, front_value, id
                     one_line, read_text)
 
 VERB = "milestone open"
-# the verb that accepts a milestone
+# The verb that accepts a milestone.
 ACCEPT = "milestone accept"
-# the removals a milestone owes a reversing test for
+# The removals a milestone owes a reversing test for.
 OWED = ("replaces", "retires")
 
 
@@ -52,7 +52,7 @@ def last_acceptance(state):
 
 
 class Owed:
-    """what the log owes since the last acceptance. `last` its accept event or None;
+    """What the log owes since the last acceptance. `last` its accept event or None;
     `added` the statements in force now that were not at it; `removed` {id: sentence} of
     those removed since by `replaces` or `retires` that were in force at it or reworded one
     that was. the view at the last acceptance holds `N.0` of each ADR
@@ -65,8 +65,8 @@ class Owed:
         if self.last is None:
             self.added, self.removed = sorted(state.live, key=ident_key), {}
             return
-        # what was in force is the fold of the ADR events among the first `log` lines;
-        # with `N.0` for each ADR converted after them
+        # What was in force is the fold of the ADR events among the first `log` lines;
+        # with `N.0` for each ADR converted after them.
         then = speclog.before(state, self.last["log"])
         owes = _owes(state, number)
         later = {n for n, line in state.converted.items() if line > self.last["log"]}
@@ -75,8 +75,8 @@ class Owed:
         self.added = sorted({ident for ident in state.live
                              if ident not in then.live and ident not in rewrites} | new,
                             key=ident_key)
-        # a removal is owed when the statement was in force then, or reworded,
-        # through one rewording or several, one that was: its meaning was delivered
+        # A removal is owed when the statement was in force then, or reworded,
+        # through one rewording or several, one that was: its meaning was delivered.
         removed = {}
         for ident in sorted(state.removed, key=ident_key):
             if state.removed[ident][0] not in OWED:
@@ -85,7 +85,7 @@ class Owed:
                 removed[ident] = then.live[ident][0]
             elif ident not in then.removed and _rewords(ident, state, then):
                 removed[ident] = _sentence(ident, state)
-        # the sentences of N.0 the coverage rows drop, owed under N.0
+        # The sentences of N.0 the coverage rows drop, owed under N.0.
         for n in owes:
             dropped = [row.text for row in state.records[n].coverage if row.kind == "dropped"]
             if dropped:
@@ -117,18 +117,18 @@ def _owes(state, number):
 
 
 def _unnamed(parsed):
-    """the statements the converted ADR `parsed` adds that no coverage row names."""
+    """The statements the converted ADR `parsed` adds that no coverage row names."""
     named = {ident for row in parsed.coverage for ident in row.statements}
     return [ident for ident in parsed.adds if ident not in named]
 
 
 def _reversing(ident, links):
-    """the tests that reverse `ident`, a dropped `N.0`, by name."""
+    """The tests that reverse `ident`, a dropped `N.0`, by name."""
     return [found for found in links if ident in found.tags.reverses]
 
 
 def removed_line(ident, owed, state, links, base):
-    """line of the removal `ident` that `owed` lists; a dropped `N.0` with the
+    """The line of the removal `ident` that `owed` lists; a dropped `N.0` with the
     tests that reverse it by name."""
     if ident not in owed.dropped:
         return trace.removed_line(ident, state, links, base)
@@ -213,7 +213,7 @@ def read(path):
 
 
 def view(path, state, number, err, given=None):
-    """the lines of the view of the open milestone `number`; a problem of a test file
+    """The lines of the view of the open milestone `number`; a problem of a test file
     read is one line on `err`. `given` is `read(path)`'s result, read again when None."""
     title, event = opened(state, number)
     base, found, tests, problems = given or read(path)
@@ -253,7 +253,7 @@ def skeleton(path, state, number):
 
 
 def _open(path, number, title, err):
-    """append milestone `number`'s open line under the write lock, after the lint; a
+    """Append milestone `number`'s open line under the write lock, after the lint; a
     Refusal, nothing written, for a milestone the log names already or one not above every
     milestone it holds. Returns the state after the write."""
     spec = store.of_view(path)
@@ -274,12 +274,12 @@ def _open(path, number, title, err):
         return store.state_of(spec, VERB)
 
 
-# the variables that point git at a repo; each git call of the verb runs without
-# them, so the repo is found from the folder alone
+# The variables that point git at a repo; each git call of the verb runs without
+# them, so the repo is found from the folder alone.
 POINTERS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
             "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
             "GIT_PREFIX")
-# what git prints, under LC_ALL=C, when no repo holds the folder
+# What git prints, under LC_ALL=C, when no repo holds the folder.
 NO_REPO = "not a git repository (or any "
 
 
@@ -299,7 +299,7 @@ def _git(argv, cwd):
 
 
 def _failed(verb, said, cwd, base):
-    """the Refusal for a git call that failed inside a repo."""
+    """The Refusal for a git call that failed inside a repo."""
     told = (said[2].strip().splitlines() or ["exit %d" % said[0]])[0]
     return Refusal("%s: git %s failed in %s: %s; nothing written"
                    % (ACCEPT, verb, display(cwd, base), told))
@@ -340,7 +340,7 @@ def _identity(path):
 
 
 def _above(path):
-    """the identities of `path` and of each folder above it, nearest first."""
+    """The identities of `path` and of each folder above it, nearest first."""
     found, here = [], os.path.abspath(path)
     while True:
         identity = _identity(here)
@@ -353,12 +353,12 @@ def _above(path):
 
 
 def _changed(top, folder, base):
-    """reason 7: ({identity: "modified" | "untracked"} of each file or folder git
+    """Reason 7: ({identity: "modified" | "untracked"} of each file or folder git
     reports below `folder` in the repo at `top`, staged changes among them, `??` and `!!`
     read untracked; [path] of each `.feature` file reported deleted that no longer
     exists)."""
-    # a submodule is reported when its commit differs from the one recorded, never
-    # for a change inside it, which its own repo reports
+    # A submodule is reported when its commit differs from the one recorded, never
+    # for a change inside it, which its own repo reports.
     said = _git(["--no-optional-locks", "status", "--porcelain=v1", "-z",
                  "--untracked-files=all", "--ignored=matching", "--ignore-submodules=dirty",
                  "--", "."], folder)
@@ -386,7 +386,7 @@ def _changed(top, folder, base):
 
 def _links(folder, base):
     """(top, recorded) of each repo checked out at a gitlink, a submodule's among
-    them, that the index of the repo holding `folder` records below it; :
+    them, that the index of the repo holding `folder` records below it;
     `recorded` the commits that repo records for it, in its index and at its HEAD."""
     said = _git(["ls-files", "-s", "-z", "--", "."], folder)
     if said is None or said[0] != 0:
@@ -409,7 +409,7 @@ def _links(folder, base):
 
 
 def _nested(folder, base):
-    """the top of each repo below `folder`, `folder` aside, found by its `.git`
+    """The top of each repo below `folder`, `folder` aside, found by its `.git`
     entry: a repo no gitlink records, untracked or ignored, among them."""
     found = []
     for here, dirs, files in os.walk(folder):
@@ -471,13 +471,13 @@ def _gone(path, folder):
 
 
 def _word(file, changed):
-    """what `changed` says of `file`: the word of the entry that is the file or the
+    """What `changed` says of `file`: the word of the entry that is the file or the
     nearest folder above it, or None."""
     return next((changed[each] for each in _above(file) if each in changed), None)
 
 
 class Owners:
-    """what the nearest repo above each file read says of it, where that repo is
+    """What the nearest repo above each file read says of it, where that repo is
     not the folder's; each folder and each repo is asked once. a repo at a
     gitlink alone answers for its files."""
 
@@ -516,7 +516,7 @@ class Owners:
             self.ask(link, commits)
 
     def deleted(self):
-        """each path the repos asked report deleted."""
+        """Each path the repos asked report deleted."""
         return [path for _found, gone in self.changed.values() for path in gone]
 
 
@@ -525,7 +525,7 @@ def _digest(texts):
 
 
 def _names(text, found):
-    """each folder of `found.folders` as the `features` key names it."""
+    """Each folder of `found.folders` as the `features` key names it."""
     raw = front_value(text, trace.FEATURES)
     return raw.split(", ") if raw is not None else [trace.FEATURES] * len(found.folders)
 
@@ -569,9 +569,9 @@ class Acceptance:
         self.states = {}
         if not no_results:
             self.states, self.notes = _as(ACCEPT, cucumber.outcomes, tests, reports, paths)
-        # reason 2: a file the reader refuses, or another problem of a folder read
+        # Reason 2: a file the reader refuses, or another problem of a folder read.
         self.reasons += [trace.relative(problem, base) for problem in problems]
-        # reason 3, then 4: the milestone's tests
+        # Reason 3, then 4: the milestone's tests.
         self.mine = sorted((each for each in self.links if number in each.tags.milestones),
                            key=lambda each: (each.test.path, each.test.line))
         if not self.mine:
@@ -584,13 +584,13 @@ class Acceptance:
                 "did not pass" if got == "failed"
                 else "is @%s, and --manual names who checked it" % self.names["manual"]
                 if each.tags.manual else "has no result")))
-        # reason 5: each stale test
+        # Reason 5: each stale test.
         self.reasons += trace.stale_lines(self.links, base)
-        # reason 6: each removal owed with no reversing test that counted as passed
+        # Reason 6: each removal owed with no reversing test that counted as passed.
         owed = Owed(state, number)
         for ident in owed.removed:
             if ident in owed.dropped:
-                # a dropped N.0, reversed by name
+                # A dropped N.0, reversed by name.
                 if not any(not each.tags.pending and self.passed(each)
                            for each in _reversing(ident, self.links)):
                     self.reasons.append("%s dropped by spec record %d's conversion; no reversing "
@@ -601,26 +601,26 @@ class Acceptance:
                 kind, _adding, by = state.removed[ident]
                 self.reasons.append("%s %s by spec record %d; no reversing test passed"
                                     % (ident, trace.REMOVED[kind], by))
-        # reason 7: each file read that git reports as modified, staged or untracked
-        # in the folder's repo and in the file's own repo where that is another
+        # Reason 7: each file read that git reports as modified, staged or untracked
+        # in the folder's repo and in the file's own repo where that is another.
         commits, owners = {}, Owners(base)
         for folder, name in folders:
             top, commits[name] = _repo(folder, base)
             changed, deleted = _changed(top, folder, base) if top is not None else ({}, [])
-            # each repo at a gitlink below the folder is asked, files read or none
+            # Each repo at a gitlink below the folder is asked, files read or none.
             for link, recorded in _links(folder, base) if top is not None else ():
                 owners.ask(link, recorded)
             for file in gherkin.feature_paths(folder):
                 word = owners.word(file, top, changed)
                 if word:
                     self.reasons.append("%s is %s" % (display(file, base), word))
-            # each repo below the folder that no gitlink records, untracked or
+            # Each repo below the folder that no gitlink records, untracked or
             # ignored, is asked for deletions; after the word loop, so a file in a
-            # gitlink of such a repo stays untracked
+            # gitlink of such a repo stays untracked.
             for own in _nested(folder, base) if top is not None else ():
                 owners.ask(own)
-            # a file deleted and not committed, which the commit holds and the
-            # digest lacks
+            # A file deleted and not committed, which the commit holds and the
+            # digest lacks.
             gone = {_gone(path, folder) for path in deleted + owners.deleted()}
             self.reasons += ["%s is deleted" % display(path, base)
                              for path in sorted(gone - {None})]
@@ -641,7 +641,7 @@ class Acceptance:
             self.event["manual"] = manual
 
     def passed(self, found):
-        """whether the test of the link `found` counts as passed. `--manual`
+        """Whether the test of the link `found` counts as passed. `--manual`
         counts a `@manual` test that no report read shows failed; `--no-results` alone
         counts no `@manual` test."""
         got = self.states.get((found.test.path, found.test.line))
@@ -660,7 +660,7 @@ class Acceptance:
 
 
 def _read_accept(args, path):
-    """what `milestone accept` reads before the lock, each part that can refuse: the
+    """What `milestone accept` reads before the lock, each part that can refuse: the
     flags, the checkout, the front matter's keys and the result files."""
     if args.title is not None or args.skeleton:
         raise Refusal("%s: --title and --skeleton belong to milestone open; nothing written"
@@ -681,7 +681,7 @@ def _read_accept(args, path):
     found = _as(ACCEPT, trace.settings, read_text(path), base)
     reports, digests, seen = [], [], set()
     for given in args.results or ():
-        # a file named twice is read once; two files with the same bytes stay two
+        # A file named twice is read once; two files with the same bytes stay two.
         identity = _identity(given)
         if identity in seen:
             continue
@@ -714,7 +714,7 @@ def accept(args, path, out, err):
     out.write("Accepted milestone %d: %s; %d tests, %d statements proven; log %d\n"
               % (args.number, found.title, len(found.mine), len(found.proven),
                  found.event["log"]))
-    # a statement in force that a test outside the milestone contradicts is a warning
+    # A statement in force that a test outside the milestone contradicts is a warning.
     for ident in sorted(state.live, key=ident_key):
         if found.word(ident) == "contradicted":
             failed = [each.test for each in found.links if ident in each.cited

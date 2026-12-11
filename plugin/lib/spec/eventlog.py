@@ -107,8 +107,9 @@ def _no_record(folder, number):
 
 def cmd_log(args, path, out, err):
     """The log's events, oldest first; those naming spec record N or a statement of it;
-    statement N.K's adding and removing events; an area's records. The milestone lines print in the first form alone. `--milestone M`, M's lines
-    and, once M is accepted, each statement in force then, proven or in force."""
+    statement N.K's adding and removing events; an area's records. The milestone lines
+    print in the first form alone. `--milestone M`, M's lines and, once M is accepted,
+    each statement in force then, proven or in force."""
     folder = os.path.join(os.path.dirname(os.path.abspath(path)), FOLDER)
     state = state_of(of_view(path), "log")
     target, area = args.target, args.area
@@ -121,7 +122,7 @@ def cmd_log(args, path, out, err):
         _title, opened, accepted = state.milestones.get(number, (None, None, None))
         if opened is None:
             raise Refusal("log: no line of the log opens milestone %d" % number)
-        # a milestone accepted twice has no one fold; the lint's line names it
+        # A milestone accepted twice has no one fold; the lint's line names it.
         again = [problem for problem in speclog._milestones(state.events)
                  if ": milestone %d is accepted again; " % number in problem]
         if again:
@@ -141,7 +142,7 @@ def cmd_log(args, path, out, err):
         out.writelines(line + "\n" for line in lines)
         return 0
     # `log N`, `log N.K` and `log --area` read the record events alone: by date, then in
-    # file order within a date
+    # file order within a date.
     events = by_date(event for _line, event in speclog.numbered(state.events))
     lines = []
     if area is not None:

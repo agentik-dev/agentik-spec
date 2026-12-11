@@ -651,7 +651,8 @@ class Readme(unittest.TestCase):
 
 
 class FixRound1(Fixture):
-    """Review 1's fix round: , , and byte order mark."""
+    """Reports and feature files at the edges: a file without tests, a uri no path
+    holds, results given twice, and a byte order mark."""
 
     WEB_REFUSED = ('Feature: Web only\n\n  Scenario: Open\n    Given a text\n'
                    '      """\n      never closed\n')

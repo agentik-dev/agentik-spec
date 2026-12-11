@@ -14,7 +14,7 @@ from . import eventlog, milestone, store, trace
 
 
 class _Usage(Exception):
-    """argparse's error, raised instead of its exit."""
+    """The error of argparse, raised instead of its exit."""
 
 
 class _Parser(argparse.ArgumentParser):

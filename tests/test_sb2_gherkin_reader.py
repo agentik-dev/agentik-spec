@@ -272,7 +272,7 @@ class Report(unittest.TestCase):
                 one_sentence(self, caught.exception)
 
     def test_r4_a_failed_background_fails_the_next_element(self):
-        """The coordinator's ruling on , note 11, in the shape Cucumber.js writes."""
+        """Note 11, in the shape Cucumber.js writes."""
         report = json.dumps([{"uri": URI, "elements": [
             {"type": "background", "line": 2, "steps": [step("failed")]},
             {"type": "scenario", "line": 4, "steps": [step("skipped"), step("skipped")]},
@@ -387,7 +387,7 @@ class Folder(unittest.TestCase):
         self.assertTrue(problems[0].startswith(locked + ":1: "), problems[0])
 
     def test_r6_a_folder_absent_or_not_a_folder_is_one_problem(self):
-        """The coordinator's ruling on , note 10."""
+        """Note 10."""
         plain = self.put("diag.feature", "Feature: f\n")
         for folder in (os.path.join(self.top, "absent"), plain):
             with self.subTest(folder=folder):

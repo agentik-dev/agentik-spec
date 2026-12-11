@@ -38,7 +38,7 @@ TAKES = {
     "examples": EXAMPLES + RULE + SCENARIO,
 }
 NO_TITLE = "The tags here precede no Feature, Rule, Scenario or Examples line."
-# the sentences for two texts the official parser refuses
+# The sentences for two texts the official parser refuses.
 STEP_AFTER = ("This line follows an Examples table's rows and is not a row; Gherkin "
               "refuses it.")
 BACKGROUND_AFTER = ("This Background follows a scenario or another Background; Gherkin "
