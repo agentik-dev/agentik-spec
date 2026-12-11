@@ -2,9 +2,11 @@
 
 FILE is one JSON object of the schema `agentik.decisions.statements-export/1`, which the
 ledger tool's `statements --export` writes; this module reads that file alone and opens no file
-of the ledger. It writes one spec record for each ADR with a statement or a retirement that is
-neither rejected nor in prose, under the ADR's number; it replays the export's log as `adopt`
-lines and milestone lines; and it writes `SPEC.md` with the export's next number and tag names.
+of the ledger. It writes one spec record for each ADR that is not rejected and that has a
+statement or a retirement, or that a log line adds or retires a statement of, in prose or not
+(one converted to no statement is exported in prose), under the ADR's number; it replays the
+export's log as `adopt` lines and milestone lines; and it writes `SPEC.md` with the export's
+next number and tag names.
 Before any write it folds what it would write and compares the result with the export (the
 check of the move): a difference is exit 1, every other refusal exit 2. Standard library, 3.9.
 """

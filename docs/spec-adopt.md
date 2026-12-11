@@ -35,17 +35,19 @@ a line break or a control character, is refused with the log line's position.
 
 ## What it writes
 
-- **The records.** One spec record for each ADR with a statement or a retirement that is neither
-  rejected nor in prose, under the ADR's number: `spec/NNNN-<slug>.md`, the slug as `propose`
+- **The records.** One spec record for each ADR that is not rejected and that has a statement or
+  a retirement, or that a log line adds or retires a statement of, in prose or not, under the
+  ADR's number: `spec/NNNN-<slug>.md`, the slug as `propose`
   makes it. Its front matter holds `spec`, `title`, `status` (`accepted`, `superseded` or
   `imported`, as the ledger's fold reads it), `area`, `date`, `source` (the ADR's; where it has
   none, that of its last log line; else `adopted`), `adr: N` and `proof` where the ADR has one.
   `## Statements` holds each statement with its `(rewords ...)` or `(replaces ...)` tail, then
   each `- retires A.B`, with `(unbuilt)` where it was never built; an imported ADR's whole
   statement is written `- N.0 text`. `## Coverage` holds the ADR's coverage text where it has one.
-  An ADR in prose, a rejected one and one with no statement get no record; the output names them.
-  An ADR converted to no statement, whose log lines add and retire statements, gets a record
-  that holds its coverage alone.
+  A rejected ADR, an ADR in prose unless a log line adds or retires a statement of it, and one
+  with no statement get no record; the output names them. An ADR converted to no statement,
+  which the ledger tool exports in prose and whose log lines add and retire its `N.0`, gets a
+  record that holds its coverage alone.
 - **The log.** The export's log is replayed in order. An `accept`, `import` or `convert` line of
   an ADR that got a record becomes one `adopt` line; a `reject` line, the import's `migrate`
   line and a line of an ADR with no record become none. A milestone's open and accept lines are
