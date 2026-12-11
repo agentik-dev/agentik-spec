@@ -1,0 +1,249 @@
+# The spec store
+
+A spec store holds a repo's behaviour statements: one sentence each, with one RFC 2119
+keyword, that a test of the repo will prove. A statement is added, reworded, replaced or
+retired only by a spec record, and a spec record enters the store only by `accept`. The
+store's grammar is the ledger tool's operation grammar, copied in behaviour; the two tools
+share no library and neither opens the other's files.
+
+## The layout
+
+The store is at the top of the git working tree, the folder `git rev-parse --show-toplevel`
+names for the working folder or for `--repo DIR`.
+
+| path | what it is |
+|---|---|
+| `SPEC.md` | the statements in force, generated; never edited by hand |
+| `spec/NNNN-<slug>.md` | a spec record, frozen at its acceptance or rejection |
+| `spec/proposed/` | the drafts, which any checkout may write |
+| `spec/log.jsonl` | one line an accepted or rejected record |
+
+A store exists where the top holds `SPEC.md` whose front matter says `format: spec/1`. A
+`SPEC.md` of another form, or a `spec` that is no folder, is refused. The first `propose`
+makes the store: `SPEC.md` and the line `spec/log.jsonl merge=union` in `.gitattributes`, so
+that two clones' log lines merge. Until `agentik spec adopt` exists, a first `propose` is
+refused in a checkout whose ledger folder holds a record file, and that repo gets its store
+from `adopt`. The refusal reads only that folder's listing and opens no file of it.
+
+## The spec record
+
+```markdown
+---
+spec: 2
+title: Dumps are bounded
+status: accepted
+area: Transport
+date: 2026-12-01
+source: the owner, in review
+---
+# Spec record 2: Dumps are bounded
+
+## Statements
+- 2.1 `spoold` MUST answer `Diag.Dump` on the Unix socket `admin.sock` alone. (rewords 1.1)
+- 2.2 `spoold` SHOULD cut a dump at `dump_max_bytes`.
+- retires 1.2
+```
+
+The front matter is flat, one `key: value` a line, each key once, in any order:
+
+| key | value |
+|---|---|
+| `spec` | the record's number, from 1, at most 9 digits |
+| `title`, `area` | one line each |
+| `status` | `proposed`, `accepted`, `superseded` or `rejected` |
+| `date` | a calendar date `YYYY-MM-DD`; `accept` sets it to the day of acceptance |
+| `source` | who accepted; `accept` writes it after `date` |
+| `adr` | optional: the number of the choice the statements test |
+| `proof` | optional: `none`, for statements with no executable form |
+
+No other key is allowed. The heading is `# Spec record N: Title`. The sections are
+`## Statements`, then an optional `## Coverage`, and no other; no text stands between the
+heading and `## Statements`. A line ends at a line feed and nowhere else. Each line of
+`## Statements` is one operation:
+
+| line | effect |
+|---|---|
+| `- N.K sentence` | adds statement `N.K` |
+| `- N.K sentence (rewords A.B)` | adds `N.K` and removes `A.B`; the meaning is kept, and a citation of `A.B` resolves to `N.K` |
+| `- N.K sentence (replaces A.B, C.D)` | adds `N.K` and removes each named statement; the meaning changed |
+| `- retires A.B` | removes `A.B`; `(unbuilt)` closes the line for a statement never built |
+| `- N.0 text` | a whole statement taken over from another place, which only `adopt` writes |
+
+A record adds only its own `N.K`. The digest of a record is `sha256:` over its file's bytes
+less its `status:` line, so the status the tool rewrites never moves it. A record's status is
+`rejected` from a reject line, `superseded` once it added statements and none is in force,
+else `accepted`; only the tool rewrites that line.
+
+`accept` checks each sentence. Code spans and double-quoted text are set aside first. It
+refuses a sentence with no keyword (`MUST`, `MUST NOT`, `SHOULD`, `SHOULD NOT`, `MAY`, in
+capitals), with more than one, or with a `verified by` clause. It warns, and accepts, where a
+sentence has no code span, holds a date, names something shaped like a test, or holds more
+than one sentence.
+
+## The log line
+
+```json
+{"event":"accept","spec":2,"date":"2026-12-01","digest":"sha256:...","adds":["2.1","2.2"],"retires":["1.1","1.2"],"source":"the owner, in review"}
+```
+
+The keys stand in the order `event`, `spec`, `date`, `digest`, `adds`, `retires`, `source`.
+An accept line lists under `retires` every statement the record removes, whatever the kind; a
+reject line has no `adds` or `retires`, and its `source` is the reason. A line holds no line
+break of any kind: the writer escapes every control character and every character a line
+break is read at. The reader refuses a line that is no JSON object, gives a key twice, names
+an event other than `accept` and `reject`, or lacks its digest, its date or a `spec` number
+from 1; a blank line is skipped and is a lint problem.
+
+## The five invariants
+
+`render --check` checks them, and `accept`, `reject` and `render` check them before they
+write; `propose` and `propose --renumber` run no lint. Each problem is one line,
+`spec record N: ...`, `log.jsonl:L: ...` or `SPEC.md: ...`, sorted.
+
+1. A record in `spec/` has one log line, and its file has that line's digest; the line's
+   `adds` and `retires` are what the file adds and removes.
+2. Every record file in `spec/` has a log line and every line has its file, named
+   `NNNN-<slug>.md` for its number.
+3. A number is taken once across `spec/` and `spec/proposed/`; a statement is added once, by
+   its own record.
+4. A statement is removed at most once, by another record, and was in force when that record
+   was accepted.
+5. `SPEC.md` equals its render.
+
+The lint also names a `status:` line that differs from the fold's, once the log and the
+files agree, and `status: proposed` outside `spec/proposed/`.
+
+## The verbs
+
+Each takes `--repo DIR`. Exit 1 is a refused batch or draft, or a problem of `render
+--check`; exit 2 is usage, no checkout, no store, the wrong checkout or branch, a held lock,
+or a store the lint refuses before a write.
+
+- `agentik spec propose --title T --area A [--adr N]` writes a draft skeleton in
+  `spec/proposed/` under the next number: 1 past the highest leading number of a file in
+  `spec/` or `spec/proposed/` and each `spec` of the log. Its `## Statements` holds one
+  placeholder line to replace. `propose --renumber N` gives draft N the next number, with its
+  file name, its `spec` key, its heading and each id it adds; it runs after a merge brought
+  in another draft of the same number, and only in the main working tree, on the branch
+  `SPEC.md` names, as `accept` does. A draft is written in any checkout.
+- `agentik spec accept N [N ...] --source S` accepts the drafts, all or none, each checked
+  against the state the ones before it leave. It runs only in the main working tree, on the
+  branch `SPEC.md`'s front matter names (`branch:`, `main` where absent), under the lock, after
+  the lint. It refuses a number named twice, in the log already or held by a file of `spec/`;
+  no such draft; a draft not named for its number; `N.0`; a `## Coverage`; the skeleton's
+  placeholder; a record that removes its own statement or one not in force; one that adds
+  nothing and removes nothing; a sentence the check refuses. Every refusal comes in one
+  message, and nothing is written. On success one step writes each record in `spec/` with its
+  `date`, `source` and status, each earlier record the batch leaves superseded (its status line
+  alone changed), the log and `SPEC.md`; then the drafts go. `accept --preview` prints the
+  batch, its warnings and the diff of `SPEC.md`, and writes nothing.
+- `agentik spec reject N --reason R` freezes draft N in `spec/` as `rejected`, its placeholder
+  line dropped, with one reject line; its number stays taken. Main working tree only.
+- `agentik spec render` writes `SPEC.md` from the fold under the lock, or says it is current;
+  `render --check` prints each problem and writes nothing.
+- `agentik spec statements --json [--all]` prints one `agentik.spec.statements/1` object:
+  `repo` and `statements`, each with `repo`, `id`, `text`, `record`, `area`, `adr` (a number or
+  null), and `rewords` and `replaces`, the ids its own operation removed. `--all` adds
+  `removed`, each with `by`: the `record`, the `kind` (`rewords`, `replaces`, `retires` or
+  `unbuilt`) and the `statement` that took its place, or null. A checkout with no store answers
+  empty lists.
+
+The lock is `agentik-spec.lock` in the checkout's common git folder: a live holder is waited
+on for 10 s and then named, and a dead holder's lock is taken with one line. One write is
+whole or none: each file goes to a temp file beside it, then the renames follow in order, and
+a failure gives each replaced file its bytes back. After a write, `accept`, `reject` and
+`render` name `SPEC.md`, `spec/log.jsonl` and `spec/[0-9]*.md` once each in the checkout's
+`.claude/edit-gates`.
+
+## A worked example
+
+Three records: the first adds two statements; the second rewords one and retires the other,
+which leaves the first superseded; the third is a draft rejected. After them the store holds
+these files, which pass `render --check`.
+
+The first record, superseded once the second took both its statements.
+
+File `spec/0001-diagnostics-go-through-the-admin-socket.md`:
+
+```markdown
+---
+spec: 1
+title: Diagnostics go through the admin socket
+status: superseded
+area: Transport
+date: 2026-12-01
+source: the owner, in review
+---
+# Spec record 1: Diagnostics go through the admin socket
+
+## Statements
+- 1.1 `spoold` MUST serve `Diag.Dump` only on the Unix socket `admin.sock`.
+- 1.2 `spoold` MUST refuse a peer whose UID is not in `admin_uids` with `not_admin`.
+```
+
+The second record: `2.1` rewords `1.1`, and `1.2` is retired.
+
+File `spec/0002-dumps-are-bounded.md`:
+
+```markdown
+---
+spec: 2
+title: Dumps are bounded
+status: accepted
+area: Transport
+date: 2026-12-01
+source: the owner, in review
+---
+# Spec record 2: Dumps are bounded
+
+## Statements
+- 2.1 `spoold` MUST answer `Diag.Dump` on the Unix socket `admin.sock` alone. (rewords 1.1)
+- 2.2 `spoold` SHOULD cut a dump at `dump_max_bytes`.
+- retires 1.2
+```
+
+The third, rejected: its placeholder line dropped, its number kept.
+
+File `spec/0003-dumps-over-tcp.md`:
+
+```markdown
+---
+spec: 3
+title: Dumps over TCP
+status: rejected
+area: Transport
+date: 2026-12-01
+---
+# Spec record 3: Dumps over TCP
+
+## Statements
+```
+
+The log: two accept lines and one reject line.
+
+File `spec/log.jsonl`:
+
+```json
+{"event":"accept","spec":1,"date":"2026-12-01","digest":"sha256:1bde88dadd14cf0cf30d5ed431244293efaa15d13ce226aa3442f752065b19fc","adds":["1.1","1.2"],"retires":[],"source":"the owner, in review"}
+{"event":"accept","spec":2,"date":"2026-12-01","digest":"sha256:b1df168b698fe4934849a8cd64a8efe31a8d0dab485bea8d9dcf8989750d8954","adds":["2.1","2.2"],"retires":["1.1","1.2"],"source":"the owner, in review"}
+{"event":"reject","spec":3,"date":"2026-12-01","digest":"sha256:76af1ce76418d1d9fc42e8de589306b4d9d52b2954a945152f84b9f8a9587ae2","source":"the listener is gone"}
+```
+
+The view after the second record, unchanged by the rejection.
+
+File `SPEC.md`:
+
+```markdown
+---
+format: spec/1
+---
+# Spec
+
+<!-- Generated from spec/ by `agentik spec render`; never edit this file. -->
+
+## In force
+
+### Transport
+- 2.1 `spoold` MUST answer `Diag.Dump` on the Unix socket `admin.sock` alone.
+- 2.2 `spoold` SHOULD cut a dump at `dump_max_bytes`.
+```

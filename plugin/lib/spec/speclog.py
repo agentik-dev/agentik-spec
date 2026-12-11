@@ -1,0 +1,551 @@
+"""The spec store's log, its fold, the citation resolver, the acceptance check and the lint.
+
+`spec/log.jsonl` holds one JSON object a line, an `accept` or a `reject` event, its keys in
+the order `event`, `spec`, `date`, `digest`, `adds`, `retires`, `source`. The digest is
+`record.digest` of the record file. A record directly in `spec/` counts when the log has an
+accept line and no reject line for it; the statements it adds are in force until a later
+record removes them. The lint holds five invariants:
+
+- I1. A record outside `proposed/` has one digest line, and its file has that digest; the
+  line's `adds` and `retires` are what its file adds and removes.
+- I2. Every record file outside `proposed/` has such a line and every line has its file,
+  named `NNNN-<slug>.md`.
+- I3. A number is taken once across `spec/` and `spec/proposed/`; a statement is added once,
+  by its own record.
+- I4. A statement is removed at most once, by another record, and was in force when that
+  record was accepted.
+- I5. `SPEC.md` equals its render.
+
+The library keeps the ledger tool's function and attribute names where it copies them
+(`records` for that tool's ADRs). It reads no file of that tool. Standard library, Python 3.9.
+"""
+
+import json
+import os
+import re
+
+from . import record as rec
+
+LOG = "log.jsonl"
+VIEW = "SPEC.md"
+PROPOSED = "proposed"
+EVENTS = ("accept", "reject")
+ORDER = ("event", "spec", "date", "digest", "adds", "retires", "source")
+RECORD_FILE = re.compile(r"^[0-9][^/]*\.md$")
+WHOLE_RECORD = re.compile(r"^[1-9][0-9]{0,8}\Z")
+LEADING = re.compile(r"^([0-9]+)")
+MAX_NUMBER = 999999999
+# json's short escapes (`\n`, `\t`, ...) after an even run of backslashes, and the characters
+# a line break is read at that json keeps raw with `ensure_ascii=False`
+SHORT_ESCAPE = re.compile(r"(?<!\\)((?:\\\\)*)\\([bfnrt])")
+SHORT = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+RAW_BREAK = re.compile("[\x00-\x1f\x85  ]")
+TITLE = "# Spec\n"
+COMMENT = ("<!-- Generated from spec/ by `agentik spec render`; never edit this file. -->")
+IN_FORCE = "## In force\n"
+
+
+class Unreadable(ValueError):
+    """A log line that is no event of this store (`line` 1-based), or a record file that
+    cannot be read or decoded (`line` None)."""
+
+    def __init__(self, path, line, message):
+        self.path, self.line, self.message = path, line, message
+        super().__init__("%s:%d: %s" % (path, line, message) if line is not None
+                         else "%s: %s" % (path, message))
+
+
+def read(path, blanks=None):
+    """The events of the log at `path`, in file order; a missing file holds none. A line is
+    read up to `\\n` alone and left to `json.loads`, so a `\\r` before it and a line break of
+    another kind inside a string are read; one that is not a JSON object, gives a key twice
+    or names an event other than `accept` and `reject` is `Unreadable`. A blank line is
+    skipped and its number added to `blanks` when given."""
+    if not os.path.exists(path):
+        return []
+    with open(path, "rb") as handle:
+        parts = handle.read().split(b"\n")
+    if parts[-1] == b"":
+        parts.pop()
+    events = []
+    for number, data in enumerate(parts, 1):
+        try:
+            raw = data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise Unreadable(LOG, number, "not UTF-8 (byte %d)" % (exc.start + 1))
+        if not raw.strip():
+            if blanks is not None:
+                blanks.append(number)
+            continue
+        events.append(_event(number, raw))
+    return events
+
+
+def _event(number, raw):
+    try:
+        event = json.loads(raw, object_pairs_hook=_unique)
+    except _Twice as exc:
+        raise Unreadable(LOG, number, "the key %r is given twice" % exc.args[0])
+    except ValueError as exc:
+        raise Unreadable(LOG, number, "not JSON (%s)" % exc)
+    if not isinstance(event, dict):
+        raise Unreadable(LOG, number, "not a JSON object")
+    if event.get("event") not in EVENTS:
+        raise Unreadable(LOG, number, "the event %r is not one of %s"
+                         % (event.get("event"), ", ".join(EVENTS)))
+    spec = event.get("spec")
+    if isinstance(spec, bool) or not isinstance(spec, int) or not 1 <= spec <= MAX_NUMBER:
+        raise Unreadable(LOG, number, "spec must be a number from 1 to %d" % MAX_NUMBER)
+    if not isinstance(event.get("digest"), str) or not event["digest"].startswith("sha256:"):
+        raise Unreadable(LOG, number, "an %s line needs a `sha256:` digest" % event["event"])
+    if not isinstance(event.get("date"), str):
+        raise Unreadable(LOG, number, "an %s line needs a date" % event["event"])
+    for key in ("adds", "retires"):
+        value = event.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise Unreadable(LOG, number, "%s must be a list of statement ids" % key)
+    if "source" in event and not isinstance(event["source"], str):
+        raise Unreadable(LOG, number, "source must be a string")
+    return event
+
+
+class _Twice(Exception):
+    """A JSON object that gives one key twice."""
+
+
+def _unique(pairs):
+    found = {}
+    for key, value in pairs:
+        if key in found:
+            raise _Twice(key)
+        found[key] = value
+    return found
+
+
+def line(event):
+    """The one text of `event` as a log line: keys in `ORDER`, then any other key in the
+    order `event` holds it, compact separators, non-ASCII kept, every C0 control character
+    and every character a line break is read at written as a `\\uXXXX` escape."""
+    keys = [key for key in ORDER if key in event]
+    keys += [key for key in event if key not in ORDER]
+    text = json.dumps({key: event[key] for key in keys}, ensure_ascii=False,
+                      separators=(",", ":"))
+    text = SHORT_ESCAPE.sub(lambda m: "%s\\u%04x" % (m.group(1), ord(SHORT[m.group(2)])),
+                            text)
+    return RAW_BREAK.sub(lambda m: "\\u%04x" % ord(m.group(0)), text)
+
+
+def append(path, event):
+    """Append `event`'s line and a newline to the log at `path`; a last line that lacks its
+    newline gets one first. The store's verbs write the log whole through `store.commit_texts`
+    instead, so this is for a caller outside a batch."""
+    text = line(event) + "\n"
+    if os.path.exists(path) and os.path.getsize(path):
+        with open(path, "rb") as handle:
+            handle.seek(-1, os.SEEK_END)
+            if handle.read(1) != b"\n":
+                text = "\n" + text
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def record(kind, parsed, text, date, source=None):
+    """The `kind` event (`accept` or `reject`) of the record `parsed` from `text`. An accept
+    line lists the statements it adds and, under `retires`, every statement it removes,
+    whatever the kind; a reject line lists neither."""
+    if kind not in EVENTS:
+        raise ValueError("the event %r is not one of %s" % (kind, ", ".join(EVENTS)))
+    event = {"event": kind, "spec": parsed.number, "date": date, "digest": rec.digest(text)}
+    if kind == "accept":
+        event["adds"] = list(parsed.adds)
+        event["retires"] = list(parsed.removes)
+    if source is not None:
+        event["source"] = source
+    return event
+
+
+def numbered(events):
+    """(line, event) of each event, its line its index plus one."""
+    return list(enumerate(events, 1))
+
+
+class State:
+    """The fold of one `spec/` folder.
+
+    `records` {N: Record} of every record file directly in the folder; `events` the log's
+    events in file order; `logged` {N: [(line, event)]}; `live` {id: (sentence, N, area)} of
+    the statements in force; `removed` {id: (kind, adding_id_or_None, removing_N)};
+    `reworded` {old_id: {new_id}}."""
+
+    def __init__(self, records, events, live, removed, reworded):
+        self.records, self.events = records, events
+        self.live, self.removed, self.reworded = live, removed, reworded
+        self.logged = {}
+        for number, event in numbered(events):
+            self.logged.setdefault(event["spec"], []).append((number, event))
+
+    def status(self, number):
+        """`rejected` from a reject line; `superseded` when record `number` added a
+        statement and none is in force; else `accepted`. A number with no log line raises
+        KeyError: no event decides its status."""
+        kinds = {event["event"] for _, event in self.logged[number]}
+        if "reject" in kinds:
+            return "rejected"
+        parsed = self.records.get(number)
+        if parsed is not None and parsed.adds and not any(i in self.live for i in parsed.adds):
+            return "superseded"
+        return "accepted"
+
+
+def fold(folder):
+    """The `State` of `folder`: its `log.jsonl` and each `[0-9]*.md` directly in it, never
+    `proposed/`. `Unreadable` for the log or a file that cannot be read, and
+    `record.Malformed` for a file, are raised; a folder that does not exist is empty; two
+    files of one number keep the first by name, and a statement removed twice keeps the
+    removal of the lowest record number, so the result never depends on the order of files
+    or lines; `lint` names each of these faults."""
+    events = read(os.path.join(folder, LOG))
+    records = {}
+    for _name, _data, parsed in _files(folder):
+        if isinstance(parsed, (rec.Malformed, Unreadable)):
+            raise parsed
+        records.setdefault(parsed.number, parsed)
+    return _fold(records, events)
+
+
+def _files(folder):
+    """(name, bytes, Record or Malformed or Unreadable) of each record file directly in
+    `folder`, by name, read as bytes so the digest is over the bytes on disk."""
+    found = []
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+        path = os.path.join(folder, name)
+        if not RECORD_FILE.match(name) or not os.path.isfile(path):
+            continue
+        data = b""
+        try:
+            with open(path, "rb") as handle:
+                data = handle.read()
+            parsed = rec.parse(data.decode("utf-8"))
+        except OSError as exc:
+            parsed = Unreadable(name, None, "unreadable (%s)" % exc.strerror)
+        except UnicodeDecodeError as exc:
+            parsed = Unreadable(name, None, "not UTF-8 (byte %d)" % (exc.start + 1))
+        except rec.Malformed as exc:
+            parsed = exc.at(name)
+        found.append((name, data, parsed))
+    return found
+
+
+def _fold(records, events):
+    """The `State` of the parsed `records` and the log's `events`."""
+    verdicts = {}
+    for event in events:
+        verdicts.setdefault(event["spec"], set()).add(event["event"])
+    accepted = sorted(n for n, kinds in verdicts.items()
+                      if n in records and "accept" in kinds and "reject" not in kinds)
+    added, removals = {}, {}
+    for number in accepted:
+        parsed = records[number]
+        for ident, sentence in parsed.adds.items():
+            added[ident] = (sentence, number, parsed.area)
+        for old, (kind, by) in parsed.removes.items():
+            removals.setdefault(old, []).append((number, kind, by))
+    removed, reworded = {}, {}
+    for old, items in removals.items():
+        number, kind, by = min(items, key=lambda item: item[0])
+        removed[old] = (kind, by, number)
+        if kind == "rewords":
+            reworded.setdefault(old, set()).add(by)
+    live = {ident: value for ident, value in added.items() if ident not in removed}
+    return State(records, events, live, removed, reworded)
+
+
+def resolve(ident, state):
+    """The statements in force that a citation `ident` stands for: `N.K` is itself while in
+    force, the statements that reworded it, followed to the end, and nothing once replaced or
+    retired; `N` is the union over every statement record N added. `ident` is a str or an
+    int; anything else, a bool or a float among them, raises TypeError."""
+    if isinstance(ident, bool) or not isinstance(ident, (str, int)):
+        raise TypeError("a citation is a str or an int, not %s" % type(ident).__name__)
+    text = str(ident).strip()
+    if WHOLE_RECORD.match(text):
+        parsed = state.records.get(int(text))
+        found = set()
+        for added in (parsed.adds if parsed else ()):
+            found |= _follow(added, state, set())
+        return found
+    if not rec.IDENT.match(text):
+        raise ValueError("%r is not a citation: N or N.K" % (text[:40],))
+    return _follow(text, state, set())
+
+
+def _follow(ident, state, seen):
+    if ident in seen:
+        return set()
+    seen.add(ident)
+    if ident in state.live:
+        return {ident}
+    found = set()
+    for new in sorted(state.reworded.get(ident, ())):
+        found |= _follow(new, state, seen)
+    return found
+
+
+def check_accept(state, parsed, batch=()):
+    """Why record `parsed` cannot be accepted onto `state`, one sentence each, empty when it
+    can. A record the log names already, or whose number a file in `spec/` holds, gets that
+    refusal alone; so do `N.0` and a `## Coverage`, which only taking a ledger over writes.
+    `batch` is the numbers accepted at once with it."""
+    number = parsed.number
+    if number in state.logged:
+        return ["Spec record %d is in the log already." % number]
+    if number in state.records:
+        return ["Spec record %d's number is held already by a file in spec/." % number]
+    if "%d.0" % number in parsed.adds:
+        return ["Spec record %d adds %d.0, which only `agentik spec adopt` writes."
+                % (number, number)]
+    if rec.COVERAGE in parsed.sections:
+        return ["Spec record %d holds a `## Coverage` section, which only `agentik spec "
+                "adopt` writes." % number]
+    refusals = []
+    for old in parsed.removes:
+        if old.split(".")[0] == str(number):
+            refusals.append("Spec record %d removes its own statement %s." % (number, old))
+        elif old not in state.live:
+            refusals.append("Spec record %d removes %s, which is not in force." % (number, old))
+    for ident, sentence in parsed.adds.items():
+        refused = rec.precise(sentence)[0]
+        if refused:
+            refusals.append("Statement %s is refused: %s." % (ident, "; ".join(refused)))
+    if not parsed.adds and not parsed.removes:
+        refusals.append("Spec record %d adds no statement and removes none." % number)
+    return refusals
+
+
+# The view, `SPEC.md`
+
+
+def front_matter(text):
+    """The front matter of `text`, its fences included, byte for byte; "" when none. A line
+    ends at `\\n` alone."""
+    lines = rec._lines(text)
+    if not lines or rec._bare(lines[0]) != rec.FENCE:
+        return ""
+    close = next((i for i in range(1, len(lines)) if rec._bare(lines[i]) == rec.FENCE), None)
+    if close is None:
+        return ""
+    front = "".join(lines[:close + 1])
+    return front if front.endswith("\n") else front + "\n"
+
+
+def areas(state):
+    """[(area, [(N.K, sentence)])] of the statements in force: areas by name case folded,
+    then by name; statements by id as numbers."""
+    found = {}
+    for ident, (sentence, _number, area) in state.live.items():
+        found.setdefault(area, []).append((ident, sentence))
+    return [(area, sorted(found[area], key=lambda item: rec.ident_key(item[0])))
+            for area in sorted(found, key=lambda name: (name.casefold(), name))]
+
+
+def area_text(area, items):
+    """One area of the view: its heading and its statements, one line each."""
+    return "### %s\n%s" % (area, "".join("- %s %s\n" % item for item in items))
+
+
+def live_view(view_text, state):
+    """`SPEC.md` as rendered from `state`: the front matter of `view_text` byte for byte,
+    `# Spec`, a blank line, the comment line, a blank line, `## In force`, then a blank line
+    and each area with a statement in force, areas apart by one blank line."""
+    parts = [front_matter(view_text) + TITLE, COMMENT + "\n", IN_FORCE]
+    parts += [area_text(*each) for each in areas(state)]
+    return "\n".join(parts)
+
+
+# The lint
+
+
+def lint(folder, view_text=None):
+    """The problems of the `spec/` folder `folder`, one line each, `spec record N: ...`,
+    `log.jsonl:L: ...` or, with `view_text` (the bytes of `SPEC.md` as text), `SPEC.md: ...`,
+    sorted by number, then line; empty when sound. `view_text` None leaves I5 out."""
+    blanks = []
+    try:
+        events = read(os.path.join(folder, LOG), blanks)
+    except Unreadable as exc:
+        return ["%s:%d: %s" % (LOG, exc.line, exc.message)]
+    problems, records, texts, numbered_, owners = [], {}, {}, {}, {}
+    broken = set()
+    for name, data, parsed in _files(folder):
+        if isinstance(parsed, (rec.Malformed, Unreadable)):
+            number = _leading(name)
+            broken.add(number)
+            problems.append("spec record %d: %s" % (number, parsed)
+                            if isinstance(parsed, rec.Malformed)
+                            else "spec record %d: %s: %s" % (number, name, parsed.message))
+            continue
+        number = parsed.number
+        numbered_.setdefault(number, []).append(name)
+        for ident in parsed.adds:
+            owners.setdefault(ident, []).append(name)
+        if number in records:
+            continue
+        records[number], texts[number] = parsed, data
+        if not name.startswith("%04d-" % number):
+            problems.append("spec record %d: the file %s must be named %04d-<slug>.md"
+                            % (number, name, number))
+    problems += _against_the_log(records, texts, events, broken)
+    agree = not problems
+    problems += _numbers(folder, numbered_, owners)
+    state = _fold(records, events)
+    problems += _removals(records, events)
+    for number, parsed in sorted(records.items()):
+        if parsed.status == "proposed":
+            problems.append("spec record %d: status: proposed, outside proposed/" % number)
+        elif agree and number in state.logged and parsed.status != state.status(number):
+            problems.append("spec record %d: status: %s, where the log makes it %s"
+                            % (number, parsed.status, state.status(number)))
+    problems += ["%s:%d: a blank line, which readers skip; delete it" % (LOG, n)
+                 for n in blanks]
+    if view_text is not None and live_view(view_text, state) != view_text:
+        problems.append("%s: it differs from its render; `agentik spec render` writes it"
+                        % VIEW)
+    return sorted(problems, key=_order)
+
+
+def _leading(name):
+    """The leading number of a file name, 0 where it has more than the digits a number
+    holds."""
+    digits = LEADING.match(name).group(1).lstrip("0") or "0"
+    return int(digits) if len(digits) <= rec.MAX_DIGITS else 0
+
+
+def _against_the_log(records, texts, events, broken):
+    """I1 and I2: one digest line a record, its file's digest, the line's lists its file's,
+    a file for each line and a line for each file."""
+    problems, lines = [], {}
+    for number, event in numbered(events):
+        lines.setdefault(event["spec"], []).append(number)
+    for number, at in sorted(lines.items()):
+        for extra in at[1:]:
+            problems.append("%s:%d: a second digest line for spec record %d, whose first is "
+                            "line %d" % (LOG, extra, number, at[0]))
+        if number in broken:
+            continue
+        if number not in records:
+            problems.append("spec record %d: logged at %s:%d, and no file holds it"
+                            % (number, LOG, at[0]))
+        elif len(at) == 1 and rec.digest(texts[number]) != events[at[0] - 1]["digest"]:
+            problems.append("spec record %d: its file differs from the digest logged at %s:%d"
+                            % (number, LOG, at[0]))
+    for number in sorted(set(records) - set(lines)):
+        problems.append("spec record %d: its file has no line in %s" % (number, LOG))
+    for at, event in numbered(events):
+        problem = _listed(event, records.get(event["spec"]), at)
+        if problem:
+            problems.append(problem)
+    return problems
+
+
+def _listed(event, parsed, at):
+    """The problem of a log line whose `adds` and `retires` differ, as sets, from what its
+    record file adds and removes, or None. A reject line is checked for the keys it has."""
+    if parsed is None:
+        return None
+    pairs = [(key, set(event.get(key, [])), set(want))
+             for key, want in (("adds", parsed.adds), ("retires", parsed.removes))
+             if event["event"] == "accept" or key in event]
+    if all(listed == want for _, listed, want in pairs):
+        return None
+    return "spec record %d: %s:%d lists %s, where its file has %s" % (
+        parsed.number, LOG, at,
+        "; ".join("%s %s" % (key, _ids(listed)) for key, listed, _ in pairs),
+        "; ".join("%s %s" % (key, _ids(want)) for key, _, want in pairs))
+
+
+def _ids(found):
+    return "[%s]" % ", ".join(sorted(found, key=_id_order)) if found else "none"
+
+
+def _id_order(ident):
+    match = rec.IDENT.match(ident)
+    return (0, rec.ident_key(ident), ident) if match else (1, (), ident)
+
+
+def _numbers(folder, numbered_, owners):
+    """I3: a number names one file across `folder` and its `proposed/`; a statement is
+    added by one file. Every `*.md` of `proposed/` counts, whatever its name; one that does
+    not parse is numbered by its leading digits, and one with none is passed over."""
+    problems = []
+    drafts = os.path.join(folder, PROPOSED)
+    for name in sorted(os.listdir(drafts)) if os.path.isdir(drafts) else ():
+        path = os.path.join(drafts, name)
+        if not name.endswith(".md") or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "rb") as handle:
+                number = rec.parse(handle.read().decode("utf-8")).number
+        except (OSError, UnicodeDecodeError, rec.Malformed):
+            if LEADING.match(name) is None:
+                continue
+            number = _leading(name)
+        numbered_.setdefault(number, []).append("%s/%s" % (PROPOSED, name))
+    for number, names in sorted(numbered_.items()):
+        if len(names) > 1:
+            problems.append("spec record %d: one number names %s" % (number, ", ".join(names)))
+    for ident, names in sorted(owners.items()):
+        if len(names) > 1:
+            problems.append("spec record %s: statement %s is added by %s"
+                            % (ident.split(".")[0], ident, ", ".join(names)))
+    return problems
+
+
+def _removals(records, events):
+    """I4: a statement is removed at most once, by another record, and the accept line of
+    the record that added it comes before the line of the record that removes it."""
+    accepted, rejected = {}, set()
+    for number, event in numbered(events):
+        if event["event"] == "reject":
+            rejected.add(event["spec"])
+        elif event["spec"] in records:
+            accepted.setdefault(event["spec"], number)
+    for number in rejected:
+        accepted.pop(number, None)
+    added = {ident for number in accepted for ident in records[number].adds}
+    removers = {}
+    for number, at in accepted.items():
+        for old in records[number].removes:
+            removers.setdefault(old, []).append((at, number))
+    problems, early = [], {}
+    for old, items in sorted(removers.items()):
+        items.sort()
+        for _, number in items[1:]:
+            problems.append("spec record %d: removes %s, which spec record %d removes already"
+                            % (number, old, items[0][1]))
+        owner = int(old.split(".")[0])
+        for at, number in items:
+            if owner == number:
+                problems.append("spec record %d: removes its own statement %s" % (number, old))
+            elif old not in added:
+                problems.append("spec record %d: removes %s, which no accepted spec record "
+                                "adds" % (number, old))
+            elif accepted[owner] > at:
+                early.setdefault((number, owner), []).append(old)
+    for (number, owner), olds in sorted(early.items()):
+        problems.append("spec record %d: its line %s:%d comes before spec record %d's accept "
+                        "line %s:%d, yet it removes %s" % (number, LOG, accepted[number], owner,
+                                                           LOG, accepted[owner],
+                                                           ", ".join(olds)))
+    return problems
+
+
+def _order(problem):
+    """`spec record N` problems by N, then `log.jsonl:L` problems by L, then the rest, each
+    then by text."""
+    match = re.match(r"spec record ([0-9]+)", problem)
+    if match:
+        return (0, int(match.group(1)), problem)
+    match = re.match(re.escape(LOG) + r":([0-9]+):", problem)
+    if match:
+        return (1, int(match.group(1)), problem)
+    return (2, 0, problem)

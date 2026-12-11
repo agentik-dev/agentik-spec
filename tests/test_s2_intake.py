@@ -828,8 +828,8 @@ class TheHelp(Temp):
         p = subprocess.run([LAUNCHER, "--help"], env=self.env, stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         first = p.stdout.decode().split("\n", 1)[0]
-        self.assertRegex(first, r"^agentik-spec [0-9.]+: checks a requirements file's form and "
-                         r"takes a ready revision in$")
+        self.assertRegex(first, r"^agentik-spec [0-9.]+: checks a requirements file's form, "
+                         r"takes a ready revision in and keeps the spec store$")
 
 
 class HolderOutsideStatus(HolderOutside):
