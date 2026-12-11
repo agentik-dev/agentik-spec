@@ -16,6 +16,7 @@ import fcntl
 import json
 import os
 import re
+import signal
 import subprocess
 import tempfile
 import time
@@ -83,6 +84,20 @@ def shown(text):
     return reqlint.shown(text, None)
 
 
+def display(path, cwd=None):
+    """`path` relative to `cwd` (the working folder where None) when below it, else under
+    `~`, else absolute: how the proof's verbs name a file a person reads."""
+    cwd = os.getcwd() if cwd is None else cwd
+    path = os.path.abspath(path)
+    rel = os.path.relpath(path, cwd)
+    if not rel.startswith(os.pardir):
+        return rel
+    home = os.path.expanduser("~")
+    if path.startswith(home.rstrip(os.sep) + os.sep):
+        return "~" + os.sep + os.path.relpath(path, home)
+    return path
+
+
 def today():
     value = _ENV.get(DATE_VARIABLE)
     if value is None:
@@ -114,6 +129,25 @@ def git(folder, *args):
         raise Refusal("git cannot run (%s)" % (exc.strerror or exc), "no_checkout")
     out = os.fsdecode(p.stdout)
     return p.returncode, out[:-1] if out.endswith("\n") else out
+
+
+def bounded_err(argv, timeout, **kwargs):
+    """(returncode, stdout, stderr) of `argv` in its own session, killed as a process group
+    past `timeout`, when `subprocess.TimeoutExpired` is raised again; a byte that is not
+    UTF-8 reads as U+FFFD, so a child's output never raises. OSError propagates."""
+    child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                             errors="replace", start_new_session=True, **kwargs)
+    try:
+        out, err = child.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        child.communicate()
+        raise
+    return child.returncode, out, err
 
 
 class Store:
@@ -165,6 +199,12 @@ def place(repo):
     top = os.path.realpath(lines[0])
     return Store(top, os.path.realpath(os.path.join(folder, lines[1])),
                  os.path.realpath(os.path.join(folder, lines[2])))
+
+
+def of_view(path):
+    """The `Store` whose `SPEC.md` is `path`: the store of the checkout its folder stands
+    in."""
+    return place(os.path.dirname(os.path.abspath(path)))
 
 
 def read_text(path, code="bad_store"):
@@ -493,7 +533,8 @@ def next_number(store):
                                                        rec.MAX_DIGITS), "bad_store")
                 numbers.append(number)
     try:
-        numbers += [event["spec"] for event in speclog.read(store.log)]
+        numbers += [event["spec"]
+                    for _line, event in speclog.numbered(speclog.read(store.log))]
     except speclog.Unreadable as exc:
         raise Refusal("propose: %s; `agentik spec render --check` lints the store; nothing "
                       "written" % exc, "bad_store")
