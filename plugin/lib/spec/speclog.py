@@ -1,7 +1,8 @@
 """The spec store's log, its fold, the citation resolver, the acceptance check and the lint.
 
 `spec/log.jsonl` holds one JSON object a line, an `accept` or a `reject` event, its keys in
-the order `event`, `spec`, `date`, `digest`, `adds`, `retires`, `source`. The digest is
+the order `event`, `spec`, `date`, `digest`, `adds`, `retires`, `source`, or a milestone's
+`milestone-open` or `milestone-accept` line, which no record's fold reads. The digest is
 `record.digest` of the record file. A record directly in `spec/` counts when the log has an
 accept line and no reject line for it; the statements it adds are in force until a later
 record removes them. The lint holds five invariants:
@@ -15,6 +16,9 @@ record removes them. The lint holds five invariants:
 - I4. A statement is removed at most once, by another record, and was in force when that
   record was accepted.
 - I5. `SPEC.md` equals its render.
+
+The lint also names a milestone opened twice or accepted twice, an accept line whose milestone
+no earlier line opens, and an accept line whose `log` is not below its own line number.
 
 The library keeps the ledger tool's function and attribute names where it copies them
 (`records` for that tool's ADRs). It reads no file of that tool. Standard library, Python 3.9.
@@ -30,7 +34,17 @@ LOG = "log.jsonl"
 VIEW = "SPEC.md"
 PROPOSED = "proposed"
 EVENTS = ("accept", "reject")
-ORDER = ("event", "spec", "date", "digest", "adds", "retires", "source")
+# a milestone's two events, which no record's fold reads
+MILESTONE_EVENTS = ("milestone-open", "milestone-accept")
+# the highest milestone number, 9 digits as in a `@milestone-M` tag
+MILESTONE_MAX = 999999999
+# what a milestone line's title, source or date never holds: a C0 control character, DEL,
+# NEL or a Unicode line or paragraph separator
+CONTROL = re.compile("[\x00-\x1f\x7f\x85\u2028\u2029]")
+# a line's keys in this order, a milestone line's among them; any other key follows them in
+# the order the event holds it
+ORDER = ("event", "spec", "milestone", "date", "digest", "title", "adds", "retires", "source",
+         "commits", "log")
 RECORD_FILE = re.compile(r"^[0-9][^/]*\.md$")
 WHOLE_RECORD = re.compile(r"^[1-9][0-9]{0,8}\Z")
 LEADING = re.compile(r"^([0-9]+)")
@@ -59,7 +73,8 @@ def read(path, blanks=None):
     """The events of the log at `path`, in file order; a missing file holds none. A line is
     read up to `\\n` alone and left to `json.loads`, so a `\\r` before it and a line break of
     another kind inside a string are read; one that is not a JSON object, gives a key twice
-    or names an event other than `accept` and `reject` is `Unreadable`. A blank line is
+    or names an event other than `accept`, `reject` and a milestone's two is `Unreadable`; a
+    milestone line is read as `_milestone` reads it. A blank line is
     skipped and its number added to `blanks` when given."""
     if not os.path.exists(path):
         return []
@@ -90,9 +105,11 @@ def _event(number, raw):
         raise Unreadable(LOG, number, "not JSON (%s)" % exc)
     if not isinstance(event, dict):
         raise Unreadable(LOG, number, "not a JSON object")
+    if event.get("event") in MILESTONE_EVENTS:
+        return _milestone(number, event)
     if event.get("event") not in EVENTS:
         raise Unreadable(LOG, number, "the event %r is not one of %s"
-                         % (event.get("event"), ", ".join(EVENTS)))
+                         % (event.get("event"), ", ".join(EVENTS + MILESTONE_EVENTS)))
     spec = event.get("spec")
     if isinstance(spec, bool) or not isinstance(spec, int) or not 1 <= spec <= MAX_NUMBER:
         raise Unreadable(LOG, number, "spec must be a number from 1 to %d" % MAX_NUMBER)
@@ -106,6 +123,43 @@ def _event(number, raw):
             raise Unreadable(LOG, number, "%s must be a list of statement ids" % key)
     if "source" in event and not isinstance(event["source"], str):
         raise Unreadable(LOG, number, "source must be a string")
+    return event
+
+
+def _count(value):
+    """True when `value` is an integer from 0; a boolean is no integer."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _milestone(number, event):
+    """A `milestone-open` or `milestone-accept` line, or `Unreadable` at `number`."""
+    kind = event["event"]
+    if not _count(event.get("milestone")) or event["milestone"] > MILESTONE_MAX:
+        raise Unreadable(LOG, number, "milestone must be an integer from 0 of at most 9 "
+                         "digits, not %r" % (event.get("milestone"),))
+    if not isinstance(event.get("date"), str):
+        raise Unreadable(LOG, number, "a %s line needs a date" % kind)
+    for key in ("title", "source", "date"):
+        if isinstance(event.get(key), str) and CONTROL.search(event[key]):
+            raise Unreadable(LOG, number, "the %s of a %s line holds a control character"
+                             % (key, kind))
+    if kind == "milestone-open":
+        if not isinstance(event.get("title"), str) or not event["title"].strip():
+            raise Unreadable(LOG, number, "a milestone-open line needs a title that is not "
+                             "blank")
+        return event
+    if not isinstance(event.get("digest"), str) or not event["digest"].startswith("sha256:"):
+        raise Unreadable(LOG, number, "a milestone-accept line needs a `sha256:` digest")
+    if not isinstance(event.get("source"), str):
+        raise Unreadable(LOG, number, "a milestone-accept line needs a source")
+    if not _count(event.get("log")):
+        raise Unreadable(LOG, number, "log must be an integer from 0, not %r"
+                         % (event.get("log"),))
+    commits = event.get("commits")
+    if not isinstance(commits, dict) or not all(value is None or isinstance(value, str)
+                                                for value in commits.values()):
+        raise Unreadable(LOG, number, "commits must be an object whose values are strings "
+                         "or null")
     return event
 
 
@@ -165,8 +219,10 @@ def record(kind, parsed, text, date, source=None):
 
 
 def numbered(events):
-    """(line, event) of each event, its line its index plus one."""
-    return list(enumerate(events, 1))
+    """(line, event) of each record event, an `accept` or a `reject`, its line its index
+    plus one; a milestone line is passed over."""
+    return [(at, event) for at, event in enumerate(events, 1)
+            if event["event"] not in MILESTONE_EVENTS]
 
 
 class State:
@@ -175,14 +231,28 @@ class State:
     `records` {N: Record} of every record file directly in the folder; `events` the log's
     events in file order; `logged` {N: [(line, event)]}; `live` {id: (sentence, N, area)} of
     the statements in force; `removed` {id: (kind, adding_id_or_None, removing_N)};
-    `reworded` {old_id: {new_id}}."""
+    `reworded` {old_id: {new_id}}. `events` holds the milestone lines too, which `logged`
+    does not; `milestones` {M: (title, (line, open event), (line, accept event))}, the first
+    line of each kind, None where no line of that kind names M. `converted` {N: line} is
+    empty: no event of this store converts a record until `adopt` defines one."""
 
     def __init__(self, records, events, live, removed, reworded):
         self.records, self.events = records, events
         self.live, self.removed, self.reworded = live, removed, reworded
         self.logged = {}
+        self.converted = {}
         for number, event in numbered(events):
             self.logged.setdefault(event["spec"], []).append((number, event))
+        found = {}
+        for number, event in enumerate(events, 1):
+            if event["event"] in MILESTONE_EVENTS:
+                kinds = found.setdefault(event["milestone"], {})
+                kinds.setdefault(event["event"], (number, event))
+        self.milestones = {}
+        for number, kinds in found.items():
+            opened = kinds.get("milestone-open")
+            self.milestones[number] = (opened[1]["title"] if opened else None, opened,
+                                       kinds.get("milestone-accept"))
 
     def status(self, number):
         """`rejected` from a reject line; `superseded` when record `number` added a
@@ -239,7 +309,7 @@ def _files(folder):
 def _fold(records, events):
     """The `State` of the parsed `records` and the log's `events`."""
     verdicts = {}
-    for event in events:
+    for _line, event in numbered(events):
         verdicts.setdefault(event["spec"], set()).add(event["event"])
     accepted = sorted(n for n, kinds in verdicts.items()
                       if n in records and "accept" in kinds and "reject" not in kinds)
@@ -258,6 +328,11 @@ def _fold(records, events):
             reworded.setdefault(old, set()).add(by)
     live = {ident: value for ident, value in added.items() if ident not in removed}
     return State(records, events, live, removed, reworded)
+
+
+def before(state, count):
+    """The fold of the first `count` lines of `state`'s log, over the same record files."""
+    return _fold(state.records, state.events[:count])
 
 
 def resolve(ident, state):
@@ -399,6 +474,7 @@ def lint(folder, view_text=None):
     problems += _numbers(folder, numbered_, owners)
     state = _fold(records, events)
     problems += _removals(records, events)
+    problems += _milestones(events)
     for number, parsed in sorted(records.items()):
         if parsed.status == "proposed":
             problems.append("spec record %d: status: proposed, outside proposed/" % number)
@@ -536,6 +612,34 @@ def _removals(records, events):
                         "line %s:%d, yet it removes %s" % (number, LOG, accepted[number], owner,
                                                            LOG, accepted[owner],
                                                            ", ".join(olds)))
+    return problems
+
+
+def _milestones(events):
+    """A milestone opened twice or accepted twice, each at the later line; an accept line
+    whose milestone no earlier line opens; an accept line whose `log` is not below its own
+    line number."""
+    problems, first, opened = [], {}, set()
+    for number, event in enumerate(events, 1):
+        kind = event["event"]
+        if kind not in MILESTONE_EVENTS:
+            continue
+        milestone = event["milestone"]
+        verb = "opened" if kind == "milestone-open" else "accepted"
+        earlier = first.setdefault((kind, milestone), number)
+        if earlier != number:
+            problems.append("%s:%d: milestone %d is %s again; its first %s line is line %d"
+                            % (LOG, number, milestone, verb, kind, earlier))
+        if kind != "milestone-accept":
+            opened.add(milestone)
+            continue
+        if milestone not in opened:
+            problems.append("%s:%d: milestone %d is accepted, and no earlier line opens it"
+                            % (LOG, number, milestone))
+        if event["log"] >= number:
+            problems.append("%s:%d: the milestone-accept line names log %d, which is not "
+                            "below its own line number %d" % (LOG, number, event["log"],
+                                                              number))
     return problems
 
 

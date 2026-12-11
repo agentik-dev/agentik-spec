@@ -16,3 +16,4 @@ Makefile: sibling  # the ledger target runs the ledger tool's render --check
 scripts/doclint: renamed  # not vendored in r1, byte-identical across the repos
 .hygiene-allow: sibling  # this file names the ledger tool's paths
 plugin/lib/spec/store.py: sibling  # the ledger folder's name, one constant, for the first propose's refusal until adopt
+tests/sb2_fixture.py: sibling  # an earlier commit of this file named the ledger's generated view in a list of files a test guards
