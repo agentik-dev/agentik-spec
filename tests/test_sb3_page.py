@@ -21,7 +21,7 @@ TOOL = ["agentik", "spec"]
 
 
 def page(path):
-    with open(path, encoding="utf-8") as handle:
+    with open(path, encoding="utf-8", newline="") as handle:
         return handle.read()
 
 

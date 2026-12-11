@@ -95,7 +95,7 @@ class Adopt(Temp):
         return path
 
     def log_lines(self):
-        return [json.loads(line) for line in self.read("spec", "log.jsonl").splitlines()]
+        return [json.loads(line) for line in self.read("spec", "log.jsonl").split("\n") if line]
 
 
 class TheAcceptance(Adopt):
@@ -161,8 +161,8 @@ class TheAcceptance(Adopt):
         self.assertEqual(self.run_tool("render", "--check").returncode, 0)
         other = self.checkout("converted")
         self.ok("adopt", self.save(imported_export(True), "c.json"), "--repo", other)
-        with open(os.path.join(other, "spec", "log.jsonl"), encoding="utf-8") as fh:
-            lines = [json.loads(line) for line in fh]
+        with open(os.path.join(other, "spec", "log.jsonl"), "rb") as fh:
+            lines = [json.loads(line) for line in fh.read().decode("utf-8").split("\n") if line]
         self.assertEqual([(e["spec"], e["as"], e["adds"]) for e in lines],
                          [(2, "import", ["2.0"]), (3, "import", ["3.0"]),
                           (2, "convert", ["2.1", "2.2"])])
