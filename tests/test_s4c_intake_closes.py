@@ -360,3 +360,37 @@ class OneWrite(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+STRAY = b"## Answered\n\n- P1: taken\n\n## Removed"
+R1_2_OTHER = "When the desk records a loan, the desk shall set its due date by the member's tier."
+
+
+class TheLintAndTheIntakeAgree(Closes):
+    """A line taken in at or below the revision at which a proposal was raised is no answer to
+    it, for the lint as for the intake."""
+
+    def stray(self):
+        self.taken(desk(1).replace(b"## Removed", STRAY, 1))
+        p = self.run_tool("raise", "loans", "--from", "conversion", "--reason", "Two readings.",
+                          "--kind", "question", "--against", "R1.2", "--proposed", R1_2_OTHER)
+        self.assertEqual((p.returncode, p.stderr), (0, b""), p.stdout)
+        return desk(1).replace(b"revision: 1\n", b"revision: 2\n", 1)
+
+    def test_a_stray_taken_before_the_raise_does_not_pass_a_taken_whose_text_differs(self):
+        two = self.stray().replace(b"## Removed", STRAY, 1)
+        p = self.intake(two)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn(b"answered", p.stdout)
+        self.assertNotIn(b"is answered at revision 1", p.stdout)
+        self.assertEqual(self.closes(), [])
+        self.assertEqual(len(self.read(self.log).splitlines()), 1)
+
+    def test_a_stray_taken_before_the_raise_does_not_refuse_another_answer(self):
+        two = self.stray().replace(
+            b"## Removed", b"## Answered\n\n- P1: declined: The kind sets it.\n\n## Removed", 1)
+        out = self.taken(two, AGENTIK_SPEC_DATE="2026-12-02")
+        self.assertIn("closed: P1 declined\n", out)
+        self.assertEqual([(c["id"], c["closed"], c["revision"], c.get("text"))
+                          for c in self.closes()],
+                         [("P1", "declined", 2, "The kind sets it.")])

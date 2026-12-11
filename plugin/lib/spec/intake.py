@@ -144,19 +144,6 @@ def read_log(path, key):
         raise Refusal(exc.message, exc.code)
 
 
-def _answered_by(history, record):
-    """(line, (word, as, text)) of the earliest intake line above the record's revision whose
-    `answered` gives the proposal an answer, or None."""
-    for line in history:
-        if line["revision"] <= record["revision"]:
-            continue
-        answer = (line.get("answered") or {}).get(record["id"])
-        close = reqlint.answer_close(answer, record) if isinstance(answer, str) else None
-        if close is not None:
-            return line, close
-    return None
-
-
 def _removed_by(history, record):
     """The intake line above the record's revision at which the last of the record's ids is
     removed, by its own `## Removed` line or its group's, or None: a record with no id, or with
@@ -189,7 +176,7 @@ def owed_closes(history, lines):
     for record in records:
         if record["id"] in closed:
             continue
-        answered = _answered_by(history, record)
+        answered = reqlint.answered_by(history, record)
         if answered is not None:
             at, (word, as_, text) = answered
         else:

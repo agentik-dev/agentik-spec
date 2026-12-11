@@ -739,8 +739,8 @@ def read_history(text, key=None):
 def read_proposals(data, key=None):
     """The proposals log's lines as objects, oldest first, from its bytes or its text; a Usage
     error names the line that cannot be read. Of each line it reads only what the answer lines
-    are checked by: `format`, `key` and `id`; a record's `against` and `proposed`; a close's
-    `closed`, `as` and `text`. A line with `closed` is a close, any other a record."""
+    are checked by: `format`, `key` and `id`; a record's `revision`, `against` and `proposed`;
+    a close's `closed`, `as` and `text`. A line with `closed` is a close, any other a record."""
     if isinstance(data, bytes):
         try:
             data = data.decode("utf-8")
@@ -775,6 +775,8 @@ def read_proposals(data, key=None):
                 if name in obj and not isinstance(obj[name], str):
                     raise Usage("line %d has `%s` that is no text" % (n, name), "bad_log")
         else:
+            if type(obj.get("revision")) is not int or obj["revision"] < 1:
+                raise Usage("line %d has no revision, a whole number above 0" % n, "bad_log")
             against = obj.get("against")
             if not isinstance(against, list) or not all(isinstance(x, str) for x in against):
                 raise Usage("line %d has no `against`, a list of ids" % n, "bad_log")
@@ -890,18 +892,40 @@ def answer_close(answer, record):
     return ("taken", against[0] if len(against) == 1 else None, None)
 
 
+def answered_by(history, record):
+    """(line, (word, as, text)) of the earliest line of the intake log `history` above the
+    record's revision whose `answered` gives the proposal an answer, or None: a line taken in
+    at or below the revision at which the proposal was raised is no answer to it."""
+    for line in history:
+        if line["revision"] <= record["revision"]:
+            continue
+        answered = line.get("answered")
+        answer = answered.get(record["id"]) if isinstance(answered, dict) else None
+        close = answer_close(answer, record) if isinstance(answer, str) else None
+        if close is not None:
+            return line, close
+    return None
+
+
+def _earlier(history, records):
+    """Each proposal of `records` (id: record) that a line of `history` answers already, by
+    `answered_by`: id: (that line's revision, its answer as the line holds it)."""
+    earlier = {}
+    for p, record in records.items():
+        found = answered_by(history, record)
+        if found is not None:
+            earlier[p] = (found[0]["revision"], found[0]["answered"][p])
+    return earlier
+
+
 def _answers(doc, history, proposals, skip, add):
     """Each answer line checked against the proposals log and the history input; one finding
     a line, none for a line in `skip`, which the file's own check refused already."""
     records, closes = {}, {}
     for line in proposals:
         (closes if "closed" in line else records).setdefault(line["id"], line)
-    earlier, held = {}, {}         # proposal: (revision, answer); id: the first revision
+    earlier, held = _earlier(history, records), {}     # id: the first revision
     for entry in history:
-        answered = entry.get("answered")
-        for p, answer in (answered.items() if isinstance(answered, dict) else ()):
-            if isinstance(answer, str) and p not in earlier:
-                earlier[p] = (entry["revision"], answer)
         for id_ in entry["ids"]:
             held.setdefault(id_, entry["revision"])
     texts = digests(doc)["ids"]

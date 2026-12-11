@@ -151,6 +151,21 @@ class TheOption(Fixtures):
                 self.assertEqual((code, out), (2, ""))
                 self.assertIn(": line 2 ", err)
 
+    def test_a_record_whose_revision_is_no_whole_number_above_0_is_named(self):
+        rec = {"format": "agentik.spec-proposal/1", "key": "loans", "id": "P1",
+               "revision": 1, "date": "2026-12-01", "kind": "question", "against": ["R3.5"],
+               "from": "conversion", "reason": "Two readings.", "proposed": None}
+        bare = dict(rec)
+        del bare["revision"]
+        for n, obj in enumerate((dict(rec, revision=0), dict(rec, revision="1"),
+                                 dict(rec, revision=True), dict(rec, revision=1.0), bare)):
+            log = "revision-%d.jsonl" % n
+            self.put(log, json.dumps(rec) + "\n" + json.dumps(obj) + "\n")
+            with self.subTest(obj=obj):
+                code, out, err = self.lint("desk/2.md", "--proposals", log)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn(": line 2 has no revision", err)
+
 
 class TheBytesWithNoProposals(Fixtures):
     """R1: with no proposals log, the plain and the --json output on every requirements
@@ -306,6 +321,26 @@ class TheAnswers(Fixtures):
         self.assertEqual(reqlint.answer_close("declined: Not now.", None),
                          ("declined", None, "Not now."))
         self.assertIsNone(reqlint.answer_close("kept", one))
+
+    def test_the_lint_reads_a_proposal_as_answered_exactly_where_the_intake_owes_its_close(self):
+        reqlint = module()
+        from spec import intake
+        seen = 0
+        for name in sorted(TABLE):
+            folder = os.path.join(self.fx, ANSWERS, name)
+            with open(os.path.join(folder, "proposals.jsonl"), "rb") as fh:
+                lines = reqlint.read_proposals(fh.read(), "kiln")
+            with open(os.path.join(folder, "intake.jsonl"), encoding="utf-8") as fh:
+                history = reqlint.read_history(fh.read(), "kiln")
+            shut = {x["id"] for x in lines if "closed" in x}
+            records = {x["id"]: x for x in lines if "closed" not in x and x["id"] not in shut}
+            lint = {p: at for p, (at, _answer) in reqlint._earlier(history, records).items()}
+            owed = {c["id"]: c["revision"] for c in intake.owed_closes(history, lines)
+                    if c["closed"] != "removed"}
+            with self.subTest(name):
+                self.assertEqual(lint, owed)
+            seen += len(owed)
+        self.assertTrue(seen)
 
     def test_an_answer_the_history_holds_is_not_checked_again(self):
         """A `taken` the history input already holds passes while its close is owed, though
