@@ -662,13 +662,44 @@ def allocation_line(store, err):
 # propose
 
 
-def skeleton(number, title, area, date, adr=None):
+def skeleton(number, title, area, date, adr=None, lines=None):
+    """A draft's text; its `## Statements` holds `lines`, or the placeholder line where
+    `lines` is None."""
     keys = "spec: %d\ntitle: %s\nstatus: proposed\narea: %s\ndate: %s\n" % (
         number, title, area, date)
     if adr is not None:
         keys += "adr: %d\n" % adr
+    body = PLACEHOLDER % number if lines is None else "\n".join(lines)
     return "---\n%s---\n# Spec record %d: %s\n\n## Statements\n%s\n" % (
-        keys, number, title, PLACEHOLDER % number)
+        keys, number, title, body)
+
+
+def statement_lines(number, statements, retires):
+    """`- N.K S` for each of `statements`, K from 1 in order, then `- retires A.B` for each
+    of `retires`."""
+    lines = ["- %d.%d %s" % (number, k, sentence) for k, sentence in enumerate(statements, 1)]
+    return lines + ["- retires %s" % removed for removed in retires]
+
+
+def flag_value(value, verb, flag):
+    """`value` on one line, as `one_line` gives it; a Refusal where it still holds a control
+    character."""
+    found = one_line(value, verb, flag)
+    if speclog.CONTROL.search(found):
+        raise Refusal("%s: %s holds a control character; nothing written" % (verb, flag))
+    return found
+
+
+def check_draft(state, text, rules):
+    """(Record or None, refusals) of a draft's `text` read through the record's parser and
+    the acceptance check against `state`, the vocabulary's refusing `rules` with it; the
+    refusals are sentences, empty where the draft would be accepted."""
+    try:
+        parsed = rec.parse(text)
+    except rec.Malformed as exc:
+        number = front_value(text, "spec")
+        return None, ["Draft spec record %s: %s." % (number, exc)]
+    return parsed, speclog.check_accept(state, parsed, rules=rules)
 
 
 def ledger_refusal(store):
@@ -686,25 +717,38 @@ def ledger_refusal(store):
 
 
 def cmd_propose(store, opts, out, err):
+    drafting = bool(opts["statements"] or opts["retires"])
     if opts["renumber"] is not None:
-        if any(opts[k] is not None for k in ("title", "area", "adr")):
-            raise Refusal("propose: --renumber takes no --title, --area or --adr; nothing "
-                          "written")
+        if any(opts[k] is not None for k in ("title", "area", "adr")) or drafting:
+            raise Refusal("propose: --renumber takes no --title, --area, --adr, --statement "
+                          "or --retires; nothing written")
         store.needed("propose --renumber")
         return _renumber(store, opts["renumber"], out, err)
     if opts["title"] is None or opts["area"] is None:
         raise Refusal("propose: a draft needs --title and --area; nothing written")
     title = one_line(opts["title"], "propose", "--title")
     area = one_line(opts["area"], "propose", "--area")
+    statements = [flag_value(value, "propose", "--statement") for value in opts["statements"]]
+    retires = [flag_value(value, "propose", "--retires") for value in opts["retires"]]
     date = today()
     first = not store.exists()
     if first:
         ledger_refusal(store)
+    rules, codes = vocabulary(store, "propose") if drafting else ([], [])
+    parsed = None
     with held(store, "propose", err):
         first = not store.exists()
         number = next_number(store)
         draft = os.path.join(store.drafts, "%04d-%s.md" % (number, slug(title)))
-        texts = [(draft, skeleton(number, title, area, date, opts["adr"]))]
+        lines = statement_lines(number, statements, retires) if drafting else None
+        text = skeleton(number, title, area, date, opts["adr"], lines)
+        if drafting:
+            state = speclog._fold({}, []) if first else state_of(store, "propose")
+            parsed, refusals = check_draft(state, text, rules)
+            if refusals:
+                raise Refusal("propose: %s Nothing written." % " ".join(refusals), "refused",
+                              exit=1)
+        texts = [(draft, text)]
         if first:
             texts.append((store.view, speclog.live_view(FIRST_VIEW, speclog._fold({}, []))))
             attributes = os.path.join(store.top, ATTRIBUTES)
@@ -724,6 +768,8 @@ def cmd_propose(store, opts, out, err):
                       "in %s\n" % (shown(store.top), VIEW, FOLDER, ATTRIBUTES))
     reqlint.write(out, "propose: wrote %s, draft spec record %d; its number is provisional "
                   "until accept or reject logs it\n" % (store.rel(draft), number))
+    if parsed is not None:
+        reqlint.write(err, "".join(statement_warnings("propose", parsed, codes)))
     return 0
 
 
@@ -1159,6 +1205,8 @@ def cmd_statements(store, opts, out, err):
 # The command line
 
 
+# The options a verb takes any number of times, each value kept in order in a list.
+REPEATED = {"propose": {"--statement": "statements", "--retires": "retires"}}
 OPTIONS = {
     "propose": ({"--title": "title", "--area": "area", "--adr": "adr",
                  "--renumber": "renumber", "--repo": "repo"}, {}, False),
@@ -1181,7 +1229,9 @@ VERBS = {"propose": cmd_propose, "accept": cmd_accept, "reject": cmd_reject,
 
 def parse_args(verb, argv):
     valued, flags, takes_numbers = OPTIONS[verb]
+    repeated = REPEATED.get(verb, {})
     opts = {name: None for name in valued.values()}
+    opts.update({name: [] for name in repeated.values()})
     opts.update({name: False for name in flags.values()})
     opts["numbers"], opts["file"] = [], None
     words = list(argv)
@@ -1190,7 +1240,14 @@ def parse_args(verb, argv):
         name, value = word, None
         if word.startswith("--") and "=" in word:
             name, value = word.split("=", 1)
-        if name in valued:
+        if name in repeated:
+            if value is None:
+                if not words:
+                    raise Refusal("%s: %s needs a value; agentik spec %s --help"
+                                  % (verb, name, verb))
+                value = words.pop(0)
+            opts[repeated[name]].append(value)
+        elif name in valued:
             key = valued[name]
             if opts[key] is not None:
                 raise Refusal("%s: %s is given twice; agentik spec %s --help" % (verb, name, verb))
