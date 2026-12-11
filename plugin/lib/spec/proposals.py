@@ -237,7 +237,8 @@ def proposals_at(place, key):
 # ---- raise -------------------------------------------------------------------------------
 
 VALUED = ("--kind", "--against", "--from", "--reason", "--proposed")
-TEXT_RULE = "one line, not empty, with no control character and no line or paragraph separator"
+TEXT_RULE = ("one line, not empty, with no control character, no byte that is not UTF-8 and no "
+             "line or paragraph separator")
 
 
 def _value(argv, i, word, name):

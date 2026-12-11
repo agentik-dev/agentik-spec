@@ -119,7 +119,7 @@ written.
 
 | exit | refused when |
 |---|---|
-| 2 | a bad argument: no key or no id, an unknown option, no target, `--defer` beside `--to` or `--choice`, a value of `--to` or `--choice` not of the line's form or given twice, a reason that is not one line of visible text, `--proposal` beside another target (`--proposal takes the place of --to, --choice and --defer, never beside them`) or not of the form `P<n>` |
+| 2 | a bad argument: no key or no id, an unknown option, no target, `--defer` beside `--to` or `--choice`, a value of `--to` or `--choice` not of the line's form or given twice, a reason that is not one line of visible text (a byte that is not UTF-8 is none), `--proposal` beside another target (`--proposal takes the place of --to, --choice and --defer, never beside them`) or not of the form `P<n>` |
 | 2 | the date variable is set and is no date of the form `YYYY-MM-DD` |
 | 2 | the key is not of lower-case letters, digits and `-`, a letter first |
 | 2 | the working folder is in no git checkout, or the checkout's records setting is set and does not resolve |

@@ -109,7 +109,7 @@ object.
 | 2 | a bad argument: no key or a second word (`raise takes one key, and ... is a second word`), an unknown option, an option given twice, a value missing |
 | 2 | `--kind` missing (`give --kind`) or not of the five (`--kind ... is none of question, cannot-meet, diverged, uncovered, remark`) |
 | 2 | `--from` or `--reason` missing (`give --from <text>`, `give --reason <text>`) |
-| 2 | an empty or control-character value: `--from takes one line, not empty, with no control character and no line or paragraph separator`, `--reason takes text that collapses to one line, ...`, `--proposed takes a sentence of one line, ...`, `--against takes an id of one line, ...` |
+| 2 | an empty or control-character value: `--from takes one line, not empty, with no control character, no byte that is not UTF-8 and no line or paragraph separator`, `--reason takes text that collapses to one line, ...`, `--proposed takes a sentence of one line, ...`, `--against takes an id of one line, ...` |
 | 2 | `--kind question names one or more ids: give --against <id>`, and so for `cannot-meet` and `diverged` |
 | 2 | `--kind uncovered needs --proposed <sentence>, the behaviour it describes` |
 | 2 | `--proposed names at most one id, and 2 are given with --against` |

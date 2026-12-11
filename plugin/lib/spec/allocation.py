@@ -102,16 +102,18 @@ def _values(n, obj, name):
 
 
 # a character a reason never holds: a control (Unicode category Cc: the C0 and C1 controls
-# and DEL, a tab and NEL among them) and the line and paragraph separators
+# and DEL, a tab and NEL among them), a lone surrogate (category Cs: what a byte that is not
+# UTF-8 becomes in an argument) and the line and paragraph separators
 BREAKS = frozenset("\u2028\u2029")
+REFUSED = ("Cc", "Cs")
 
 
 def one_line(text):
     """Whether a deferral's reason is one line of visible text, not empty: no character of
-    category Cc, no U+2028 and no U+2029. A space, a no-break space and a letter outside
+    category Cc or Cs, no U+2028 and no U+2029. A space, a no-break space and a letter outside
     ASCII are text."""
     return isinstance(text, str) and bool(text.strip()) and not any(
-        c in BREAKS or unicodedata.category(c) == "Cc" for c in text)
+        c in BREAKS or unicodedata.category(c) in REFUSED for c in text)
 
 
 def _fault(n, obj, key, before):
@@ -287,7 +289,8 @@ def parse_write(argv):
             defer, i = _value(argv, i, word, name)
             if not one_line(defer):
                 raise Refusal("--defer takes a reason of one line, not empty, with no control "
-                              "character and no line or paragraph separator")
+                              "character, no byte that is not UTF-8 and no line or paragraph "
+                              "separator")
         elif word.startswith("-") and word != "-":
             raise Refusal("no option `%s` here; agentik spec allocation --help"
                           % reqlint.shown(word))
