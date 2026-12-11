@@ -620,15 +620,22 @@ class Readme(unittest.TestCase):
     """the help, the exits table and the README source name `--results`."""
 
     def test_r5_the_help_names_results(self):
+        # Carried in this tool's layout: the help is a page per verb, and its exit codes
+        # are one table for every verb.
         from spec import cli
-        self.assertIn("[--results FILE...]", cli.DETAIL["trace"])
-        self.assertIn("--results with --lint", " ".join(text for _, text in
-                                                         cli.EXITS["trace"]))
+        self.assertIn("[--results FILE...]", cli.DETAIL["trace"][0])
+        detail = " ".join(cli.DETAIL["trace"])
+        for words in ("--results FILE... reads the Cucumber JSON reports of one run",
+                      "a statement reads proven when a citing test passed",
+                      "contradicted when one failed", "not with --lint"):
+            self.assertIn(words, detail)
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = run(["trace", "--help"], out=out, err=err)
+            code = cli.main(["trace", "--help"], out=out, err=err)
         self.assertEqual(code, 0)
-        self.assertIn("--results FILE [FILE ...]", out.getvalue() + err.getvalue())
+        page = out.getvalue() + err.getvalue()
+        self.assertIn("[--results FILE...]", page)
+        self.assertIn("Cucumber JSON reports of one run", " ".join(page.split()))
 
     def test_r5_the_readme_source_says_what_results_reads(self):
         path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -780,8 +787,6 @@ for _class, _name, _why in (
          "no subject here: the source's README source"),
         ('Unchanged', 'test_unchanged_a_format_1_ledger_exits_2',
          'no subject here: a format-1 ledger and init'),
-        ('Readme', 'test_r5_the_help_names_results',
-         "not carried: the help page's form here differs from the source's flat help"),
 ):
     setattr(globals()[_class], _name,
             unittest.skip(_why)(getattr(globals()[_class], _name)))
