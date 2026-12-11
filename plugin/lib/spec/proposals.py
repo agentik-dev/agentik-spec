@@ -232,3 +232,171 @@ def proposals_of(lines):
 def proposals_at(place, key):
     """Each proposal of `key`, read from its log at `place` (an allocation `Place`)."""
     return proposals_of(read_log(place.proposals, key))
+
+
+# ---- raise -------------------------------------------------------------------------------
+
+VALUED = ("--kind", "--against", "--from", "--reason", "--proposed")
+TEXT_RULE = "one line, not empty, with no control character and no line or paragraph separator"
+
+
+def _value(argv, i, word, name):
+    """(value, next index) of an option that takes a value, in either form."""
+    if word.startswith(name + "="):
+        return word[len(name) + 1:], i + 1
+    if i + 1 >= len(argv):
+        raise Refusal("%s needs a value; agentik spec raise --help" % name)
+    value = argv[i + 1]
+    if value.startswith("--"):
+        raise Refusal("%s needs a value and the next word is `%s`; write %s=VALUE for a value "
+                      "that starts with `--`; agentik spec raise --help"
+                      % (name, reqlint.shown(value), name))
+    return value, i + 2
+
+
+def collapsed(text):
+    """A reason's lines, each trimmed of spaces, the empty ones dropped, joined by one space."""
+    return " ".join(x.strip(" ") for x in text.replace("\r\n", "\n").split("\n")
+                    if x.strip(" "))
+
+
+def parse_raise(argv):
+    """(key, kind, ids, from, reason, proposed, dry, as_json); a Refusal for a usage error."""
+    words, ids, values, dry, as_json = [], [], {}, False, False
+    i = 0
+    while i < len(argv):
+        word = argv[i]
+        name = word.split("=", 1)[0]
+        if word == "--dry-run" and not dry:
+            dry, i = True, i + 1
+        elif word == "--json" and not as_json:
+            as_json, i = True, i + 1
+        elif name in VALUED:
+            value, i = _value(argv, i, word, name)
+            if name == "--against":
+                if not allocation.one_line(value):
+                    raise Refusal("--against takes an id of %s" % TEXT_RULE)
+                if value not in ids:
+                    ids.append(value)
+            elif name in values:
+                raise Refusal("%s is given twice; agentik spec raise --help" % name)
+            else:
+                values[name] = value
+        elif word.startswith("-") and word != "-":
+            raise Refusal("no option `%s` here; agentik spec raise --help" % reqlint.shown(word))
+        else:
+            words.append(word)
+            i += 1
+    if not words:
+        raise Refusal("name a key; agentik spec raise --help")
+    if len(words) > 1:
+        raise Refusal("raise takes one key, and `%s` is a second word; give each id with "
+                      "--against" % reqlint.shown(words[1]))
+    kind = values.get("--kind")
+    if kind is None:
+        raise Refusal("give --kind: %s; agentik spec raise --help" % ", ".join(KINDS))
+    if kind not in KINDS:
+        raise Refusal("--kind `%s` is none of %s" % (reqlint.shown(kind), ", ".join(KINDS)))
+    for name in ("--from", "--reason"):
+        if name not in values:
+            raise Refusal("give %s <text>; agentik spec raise --help" % name)
+    from_, reason = values["--from"], collapsed(values["--reason"])
+    if not allocation.one_line(from_):
+        raise Refusal("--from takes %s" % TEXT_RULE)
+    if not allocation.one_line(reason):
+        raise Refusal("--reason takes text that collapses to %s" % TEXT_RULE)
+    proposed = values.get("--proposed")
+    if proposed is not None and not allocation.one_line(proposed):
+        raise Refusal("--proposed takes a sentence of %s" % TEXT_RULE)
+    if kind in NAMING and not ids:
+        raise Refusal("--kind %s names one or more ids: give --against <id>" % kind)
+    if kind == "uncovered" and proposed is None:
+        raise Refusal("--kind uncovered needs --proposed <sentence>, the behaviour it describes")
+    if proposed is not None and len(ids) > 1:
+        raise Refusal("--proposed names at most one id, and %d are given with --against"
+                      % len(ids))
+    return words[0], kind, ids, from_, reason, proposed, dry, as_json
+
+
+def sentence_findings(text, id_=None):
+    """The lint's findings of one requirement sentence, as the lint gives a sentence's:
+    reqlint's own reading of the sentence, then its phrases and words."""
+    findings = []
+    found = reqlint.read_sentence(text)
+    if found:
+        findings.append({"line": 0, "level": "refused", "rule": found[0], "id": id_,
+                         "message": found[1]})
+    reqlint._phrases(None, reqlint.Item(id_, text, 0), findings)
+    return findings
+
+
+def _raise_answer(key, revision, written, log, record):
+    return {"schema": RAISE_SCHEMA, "ok": True, "tool": "spec", "key": key,
+            "revision": revision, "written": written, "log": log, "record": record}
+
+
+def run_raise(argv, env):
+    """(exit, stdout text, stderr text); raises Refusal for exit 2."""
+    key, kind, ids, from_, reason, proposed, dry, as_json = parse_raise(argv)
+    date = today(env)
+    place = allocation.place_of(os.getcwd(), key)
+    history = intake.read_log(place.intake, key)
+    lines = read_log(place.proposals, key)
+    revision = history[-1]["revision"] if history else None
+    if revision is not None and lines and lines[-1]["revision"] > revision:
+        raise Refusal("%s: the proposals log's last line is at revision %d, above the intake "
+                      "log's last revision, %d; nothing written"
+                      % (key, lines[-1]["revision"], revision), "bad_log")
+    refused, warned = [], []
+    if not history:
+        refused.append((None, "no revision of this key is taken in"))
+    for id_ in ids if history else ():
+        if reqlint.kind_of(id_) not in allocation.TAKES:
+            refused.append((id_, "not of the form of a sentence or a quality"))
+        elif id_ not in history[-1]["ids"]:
+            refused.append((id_, "not in revision %d, the last taken in" % revision))
+    if proposed is not None:
+        for f in sentence_findings(proposed, ids[0] if ids else None):
+            said = "the proposed sentence: %s: %s" % (f["rule"], f["message"])
+            (refused if f["level"] == "refused" else warned).append((None, said))
+    warn = "".join("raise: %s: warning: %s\n" % (key, said) for _id, said in warned)
+    if refused:
+        if as_json:
+            obj = _raise_answer(key, revision, False, place.proposals, None)
+            obj["refused"] = [{"id": id_, "reason": why} for id_, why in refused]
+            return 1, json.dumps(obj, ensure_ascii=True) + "\n", warn
+        return 1, "".join("raise: %s: %s%s\n" % (key, "" if id_ is None else
+                                                  reqlint.shown(id_) + ": ", why)
+                          for id_, why in refused), warn
+    number = "P%d" % (len([x for x in lines if "kind" in x]) + 1)
+    data = record_bytes(key, number, revision, date, kind, ids, from_, reason, proposed)
+    if not dry:
+        try:
+            allocation.append(place.proposals, data)
+        except OSError as exc:
+            raise Refusal("%s: cannot append to the proposals log (%s)"
+                          % (reqlint.shown(place.proposals, None), exc.strerror or str(exc)),
+                          "write_failed")
+    if as_json:
+        return 0, json.dumps(_raise_answer(key, revision, not dry, place.proposals,
+                                           json.loads(data.decode("utf-8"))),
+                             ensure_ascii=True) + "\n", warn
+    return 0, "raise: %s revision %d: %s %s to %s\n" % (
+        key, revision, number, "would be appended" if dry else "appended",
+        shown_path(place.proposals)), warn
+
+
+def main(argv, out, err, env=None):
+    env = os.environ if env is None else env
+    argv = list(argv)
+    try:
+        code, text, warn = run_raise(argv, env)
+    except Refusal as exc:
+        if "--json" in argv:
+            reqlint.write(out, error_object(RAISE_SCHEMA, exc))
+        reqlint.write(err, "raise: %s\n" % exc.message)
+        return 2
+    if warn:
+        reqlint.write(err, warn)
+    reqlint.write(out, text)
+    return code

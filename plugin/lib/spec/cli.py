@@ -147,6 +147,26 @@ DETAIL = {
         "Exit 2: usage, a key with no intake log, or a log or list that cannot be read.",
         "The page is docs/spec-allocation.md.",
     ),
+    "raise": (
+        "usage: agentik spec raise <key> --kind K (--against <id>)... --from <text>",
+        "           --reason <text> [--proposed <sentence>] [--dry-run] [--json]",
+        "",
+        "Appends one record to requirements/<key>/proposals.jsonl in the records holder",
+        "and prints its id, P1 in a new log and one above the last record after: a proposal",
+        "put to the product side, at the last revision the intake took in. --kind is",
+        "question, cannot-meet or diverged, each naming one or more ids with --against, or",
+        "uncovered or remark, which may name none; uncovered needs --proposed. Each id is a",
+        "sentence or a quality of the last revision; an id given twice counts once. --from",
+        "says where it arose, one line; --reason is collapsed to one line. --proposed is one",
+        "requirement sentence the lint's sentence check passes, its warnings said on stderr,",
+        "and names at most one id. The holder, the date and the write are the allocation",
+        "writer's; a line to the proposal is written by allocation --proposal. --dry-run",
+        "writes nothing; --json prints one agentik.spec.raise/1 object. Exit 1: no",
+        "revision taken in, an id not in the last revision or of no sentence's or quality's",
+        "form, or a proposed sentence the lint refuses; exit 2: usage, a key with no",
+        "folder, a path that leaves requirements/, or a log that cannot be read.",
+        "The page is docs/spec-proposals.md.",
+    ),
     "propose": (
         "usage: agentik spec propose --title T --area A [--adr N] [--repo DIR]",
         "           [--statement S ...] [--retires A.B ...]",
@@ -389,6 +409,12 @@ def cmd_allocation(t, rest):
     return allocation.main(rest, out=t.out.raw, err=t.err.raw)
 
 
+def cmd_raise(t, rest):
+    from . import proposals
+    t.flush()
+    return proposals.main(rest, out=t.out.raw, err=t.err.raw)
+
+
 def cmd_install_cli(t, rest):
     prefix, force, words = None, False, list(rest)
     while words:
@@ -425,7 +451,7 @@ def cmd_proof(verb):
 
 
 COMMANDS = {"lint": cmd_lint, "intake": cmd_intake, "status": cmd_status,
-            "allocation": cmd_allocation,
+            "allocation": cmd_allocation, "raise": cmd_raise,
             "propose": cmd_store("propose"), "accept": cmd_store("accept"),
             "reject": cmd_store("reject"), "statements": cmd_store("statements"),
             "adopt": cmd_store("adopt"),
