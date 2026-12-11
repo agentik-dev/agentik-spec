@@ -104,5 +104,377 @@ class TheReqlintFixes(Temp):
                 self.assertTrue(reqlint.front(bad).findings)
 
 
+ALL_1 = ("G1 G2 N1 N2 N3 R1.1 R1.2 R1.3 R1.4 R1.5 R2.1 R2.2 R2.3 R2.4 R2.5 R3.1 R3.2 R3.3 "
+         "R3.4 R3.5 R3.6 R4.1 R4.2 R4.3 R4.4 R5.1 R5.2 R5.3 R6.1 R6.2 Q1 Q2").split()
+
+
+def revised(text, revision, *changes):
+    """`text` at another revision with each (old, new) replaced once."""
+    text = text.replace("revision: 2\n", "revision: %d\n" % revision, 1)
+    for old, new in changes:
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    return text
+
+
+TWO = desk(2).decode("utf-8")
+R2_5 = ("- R2.5: Where a branch has a return slot, the desk shall list the items the slot took "
+        "overnight at opening.\n")
+R6_2 = ("- R6.2: Where a branch has more than one desk, the desk shall show each desk's queue on "
+        "that screen.\n")
+R6 = TWO[TWO.index("### R6: Staff view"):TWO.index("## Qualities")]
+
+
+class Checkout(Temp):
+    """A temp git checkout whose own top holds the records, and its requirements folder."""
+
+    def setUp(self):
+        Temp.setUp(self)
+        self.repo = self.checkout("widget")
+        self.req = os.path.join(self.repo, "requirements")
+        self.live = os.path.join(self.req, "loans.md")
+        self.keydir = os.path.join(self.req, "loans")
+        self.log = os.path.join(self.keydir, "intake.jsonl")
+
+    def checkout(self, name):
+        path = os.path.join(self.tmp, name)
+        os.makedirs(path)
+        subprocess.run(["git", "-C", path, "init", "-q"], env=self.env, check=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=30)
+        return path
+
+    def run_tool(self, *argv, cwd=None, **more):
+        return subprocess.run([LAUNCHER] + list(argv), cwd=cwd or self.repo,
+                              env=dict(self.env, **more), stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+
+    def snapshot(self, root=None):
+        """Every folder and file under `root` (the temp folder, less the temp home, where the
+        launcher keeps its cache), each file with its bytes."""
+        root = root or self.tmp
+        found = {}
+        for top, dirs, names in os.walk(root):
+            if top == self.tmp:
+                dirs[:] = [d for d in dirs if d != "home"]
+            for name in dirs:
+                found[os.path.relpath(os.path.join(top, name), root) + "/"] = None
+            for name in names:
+                with open(os.path.join(top, name), "rb") as fh:
+                    found[os.path.relpath(os.path.join(top, name), root)] = fh.read()
+        return found
+
+    def intake(self, text, *more, **env):
+        """The live file written as `text`, then `intake` of it; the live file's bytes are
+        checked equal after the run."""
+        data = text if isinstance(text, bytes) else text.encode("utf-8")
+        self.write(self.live, data)
+        p = self.run_tool("intake", "requirements/loans.md", *more, **env)
+        with open(self.live, "rb") as fh:
+            self.assertEqual(fh.read(), data, "the live file changed")
+        return p
+
+    def taken(self, text, *more, **env):
+        p = self.intake(text, *more, **env)
+        self.assertEqual((p.returncode, p.stderr), (0, b""), p.stdout)
+        return p.stdout.decode("utf-8")
+
+    def refused(self, text, code, *more, **env):
+        """A refused run: its exit, and the temp folder as it was."""
+        if text is not None:
+            self.write(self.live, text)
+        before = self.snapshot()
+        p = self.intake(text if text is not None else self.read(self.live), *more, **env)
+        self.assertEqual(p.returncode, code, (p.stdout, p.stderr))
+        self.assertEqual(self.snapshot(), before)
+        return p
+
+    def read(self, path):
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    def lines(self, out):
+        return dict((ln.split(": ", 1)[0], ln.split(": ", 1)[1].split())
+                    for ln in out.splitlines()[:-1])
+
+    def two(self):
+        self.taken(desk(1))
+        self.taken(desk(2))
+
+
+class Row1RevisionOne(Checkout):
+    def test_revision_1_is_frozen_and_logged_and_every_id_reads_added(self):
+        out = self.taken(desk(1))
+        self.assertEqual(out, "added: %s\nintake: loans revision 1 taken in (last none): "
+                         "requirements/loans/1.md\n" % " ".join(ALL_1))
+        self.assertEqual(self.read(os.path.join(self.keydir, "1.md")), desk(1))
+        self.assertEqual(self.read(self.log), self.read(os.path.join(DESK, "intake.jsonl")))
+        self.assertEqual(sorted(os.listdir(self.keydir)), ["1.md", "intake.jsonl"])
+
+    def test_the_line_is_the_fixtures_but_for_its_date(self):
+        self.taken(desk(1), AGENTIK_SPEC_DATE="2027-01-31")
+        fixture = self.read(os.path.join(DESK, "intake.jsonl"))
+        self.assertEqual(self.read(self.log),
+                         fixture.replace(b'"date":"2026-12-01"', b'"date":"2027-01-31"'))
+        line = json.loads(self.read(self.log))
+        self.assertEqual(list(line), sorted(line))
+        self.assertEqual(sorted(line), ["answered", "date", "format", "groups", "ids", "key",
+                                        "questions", "removed", "revision"])
+
+    def test_json_is_one_object_with_every_class(self):
+        p = self.intake(desk(1), "--json")
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        self.assertTrue(p.stdout.endswith(b"}\n") and p.stdout.count(b"\n") == 1)
+        got = json.loads(p.stdout)
+        self.assertEqual(list(got)[:3], ["schema", "ok", "tool"])
+        self.assertEqual(got, {
+            "schema": "agentik.spec.intake/1", "ok": True, "tool": "spec", "key": "loans",
+            "revision": 1, "previous": None, "written": True,
+            "copy": os.path.join(self.keydir, "1.md"), "log": self.log,
+            "delta": {"removed": [], "added": ALL_1, "reworded": [], "group changed": [],
+                      "held": [], "released": [], "unchanged": []},
+            "held": ["Q2"], "answered": {}})
+
+
+class Row2RevisionTwo(Checkout):
+    def test_revision_2_rewords_two_ids_and_releases_the_questions_quality(self):
+        self.taken(desk(1))
+        out = self.taken(desk(2), AGENTIK_SPEC_DATE="2026-12-02")
+        rest = [i for i in ALL_1 if i not in ("R1.4", "R5.2", "Q2")]
+        self.assertEqual(out, "reworded: R1.4 R5.2\nreleased: Q2\nunchanged: %s\n"
+                         "intake: loans revision 2 taken in (last 1): requirements/loans/2.md\n"
+                         % " ".join(rest))
+        logged = self.read(self.log).split(b"\n")
+        self.assertEqual((len(logged), logged[-1]), (3, b""))
+        two = json.loads(logged[1])
+        self.assertEqual((two["revision"], two["date"], two["questions"], two["answered"]),
+                         (2, "2026-12-02", {}, {"P1": "taken", "P2": "taken"}))
+        self.assertEqual(self.read(os.path.join(self.keydir, "2.md")), desk(2))
+
+
+class Row3Delta(Checkout):
+    """R9's readings, each against revision 2's line."""
+
+    def test_a_third_revision_adds_removes_by_its_line_and_raises_a_priority(self):
+        self.two()
+        three = revised(TWO, 3, (R2_5, ""), ("## Removed\n", "## Removed\n\n- R2.5: the slot is "
+                                             "closed for good.\n"),
+                        (R6_2, R6_2 + "- R6.3: The desk shall show the count of open flags on "
+                         "that screen.\n"),
+                        ("### R4: Fines\nPriority: should", "### R4: Fines\nPriority: must"))
+        got = self.lines(self.taken(three))
+        self.assertEqual(got["removed"], ["R2.5"])
+        self.assertEqual(got["added"], ["R6.3"])
+        self.assertEqual(got["group changed"], ["R4.1", "R4.2", "R4.3", "R4.4"])
+        self.assertEqual(set(got), {"removed", "added", "group changed", "unchanged"})
+        line = json.loads(self.read(self.log).split(b"\n")[2])
+        self.assertEqual(line["removed"], ["R2.5"])
+        # the removed line, held by an earlier line, has no class at the next revision
+        four = self.taken(three.replace("revision: 3\n", "revision: 4\n"))
+        self.assertNotIn("R2.5", four)
+        self.assertEqual(set(self.lines(four)), {"unchanged"})
+
+    def test_a_sentence_moved_to_a_new_id_reads_reworded_and_added(self):
+        self.two()
+        old = ("- R1.5: The desk shall print a slip that lists every item the member holds and "
+               "its due date.\n")
+        got = self.lines(self.taken(revised(TWO, 3, (old, old.replace(" and its due date", "")
+                                                     + old.replace("R1.5", "R1.6")))))
+        self.assertEqual((got["reworded"], got["added"]), (["R1.5"], ["R1.6"]))
+
+    def test_a_renumbered_group_is_refused_by_the_history(self):
+        self.two()
+        three = revised(TWO, 3, ("### R6: Staff view", "### R7: Staff view"),
+                        ("- R6.1: ", "- R7.1: "), ("- R6.2: ", "- R7.2: "))
+        p = self.refused(three, 1)
+        self.assertIn(b"history-missing", p.stdout)
+        p = self.refused(three, 1, "--json")
+        got = json.loads(p.stdout)
+        self.assertEqual((got["refused"], got["written"], got["delta"]), ("lint", False, None))
+        self.assertEqual({f["rule"] for f in got["findings"]}, {"history-missing"})
+
+    def test_a_raised_priority_reads_group_changed_for_each_sentence(self):
+        self.two()
+        got = self.lines(self.taken(revised(TWO, 3, ("### R6: Staff view\nPriority: could",
+                                                     "### R6: Staff view\nPriority: must"))))
+        self.assertEqual(got["group changed"], ["R6.1", "R6.2"])
+
+    def test_a_text_restored_to_an_earlier_wording_reads_reworded(self):
+        self.two()
+        one = [ln for ln in desk(1).decode("utf-8").split("\n") if ln.startswith("- R1.4: ")][0]
+        two = [ln for ln in TWO.split("\n") if ln.startswith("- R1.4: ")][0]
+        got = self.lines(self.taken(revised(TWO, 3, (two, one))))
+        self.assertEqual(got["reworded"], ["R1.4"])
+
+    def test_held_then_released_and_a_reworded_sentence_a_question_names(self):
+        self.two()
+        old = "- R3.3: When an item reaches the hold shelf, the desk shall notify the member"
+        question = ("## Open questions\n\n", "## Open questions\n\n- ?2 (R3): Is a week right "
+                    "for every branch?\n\n")
+        three = revised(TWO, 3, question, (old, old.replace("notify", "tell")))
+        p = self.intake(three, "--json")
+        got = json.loads(p.stdout)
+        self.assertEqual(got["delta"]["reworded"], ["R3.3"])
+        self.assertEqual(got["delta"]["held"], ["R3.1", "R3.2", "R3.4", "R3.5", "R3.6"])
+        self.assertEqual(got["held"], ["R3.1", "R3.2", "R3.3", "R3.4", "R3.5", "R3.6"])
+        four = three.replace("revision: 3\n", "revision: 4\n").replace(question[1], question[0])
+        got = self.lines(self.taken(four))
+        self.assertEqual(got["released"], ["R3.1", "R3.2", "R3.3", "R3.4", "R3.5", "R3.6"])
+
+    def test_a_removed_group_reads_removed_with_its_sentences(self):
+        self.two()
+        three = revised(TWO, 3, (R6, ""), ("## Removed\n", "## Removed\n\n- R6: the staff view "
+                                           "moves to another tool.\n"))
+        got = self.lines(self.taken(three))
+        self.assertEqual(got["removed"], ["R6", "R6.1", "R6.2"])
+        line = json.loads(self.read(self.log).split(b"\n")[2])
+        self.assertEqual((line["removed"], "R6" in line["groups"]), (["R6"], False))
+
+    def test_a_copy_left_with_no_log_line_is_written_again(self):
+        self.taken(desk(1))
+        self.write(os.path.join(self.keydir, "2.md"), b"a copy cut short")
+        self.taken(desk(2))
+        self.assertEqual(self.read(os.path.join(self.keydir, "2.md")), desk(2))
+        self.assertEqual(len(self.read(self.log).splitlines()), 2)
+        self.assertEqual(sorted(os.listdir(self.keydir)), ["1.md", "2.md", "intake.jsonl"])
+
+
+class Row3Refusals(Checkout):
+    """Each refusal's exit; the temp folder, the live file among it, as it was."""
+
+    def test_a_lint_refusal_prints_reqlints_lines_byte_for_byte(self):
+        self.taken(desk(1))
+        bad = revised(TWO, 2, ("## Problem\n", "## Problem x\n"),
+                      ("- R6.1: The desk shall", "- R6.1: The desk will"))
+        p = self.refused(bad, 1)
+        lint = subprocess.run([sys.executable, REQLINT, "requirements/loans.md", "--history",
+                               "requirements/loans/intake.jsonl"], cwd=self.repo, env=self.env,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=60)
+        self.assertEqual((p.stdout, p.stderr), (lint.stdout, b""))
+        self.assertIn(" ".encode("utf-8"), p.stdout)
+
+    def test_a_draft_and_a_revision_not_above_the_last_exit_1(self):
+        self.two()
+        p = self.refused(revised(TWO, 3, ("status: ready", "status: draft")), 1)
+        self.assertEqual(p.stdout, b"intake: requirements/loans.md: the status is draft; the "
+                         b"intake takes a ready revision\n")
+        for n in (2, 1):
+            p = self.refused(revised(TWO, n), 1)
+            self.assertEqual(p.stdout, ("intake: requirements/loans.md: revision %d is not "
+                                        "above the last taken in, 2\n" % n).encode())
+        got = json.loads(self.refused(revised(TWO, 2), 1, "--json").stdout)
+        self.assertEqual((got["refused"], got["previous"], got["revision"], got["written"]),
+                         ("revision", 2, 2, False))
+        self.assertNotIn("findings", got)
+
+    def test_usage_exits_2_on_one_stderr_line(self):
+        self.write(self.live, desk(1))
+        for argv in ([], ["--nosuch", "requirements/loans.md"], ["requirements/loans.md", "b"],
+                     ["requirements/loans.md", "--dry-run", "--dry-run"]):
+            for more in ((), ("--json",)):
+                with self.subTest(argv=argv, json=bool(more)):
+                    before = self.snapshot()
+                    p = self.run_tool("intake", *(argv + list(more)))
+                    self.assertEqual(p.returncode, 2)
+                    self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
+                    if more:
+                        got = json.loads(p.stdout)
+                        self.assertEqual((got["schema"], got["ok"], got["error"]["code"]),
+                                         ("agentik.spec.intake/1", False, "usage"))
+                    else:
+                        self.assertEqual(p.stdout, b"")
+                    self.assertEqual(self.snapshot(), before)
+
+    def test_a_date_of_another_form_exits_2(self):
+        for value in ("2026-13-01", "yesterday", "2026-1-01", ""):
+            with self.subTest(value=value):
+                p = self.refused(desk(1), 2, AGENTIK_SPEC_DATE=value)
+                self.assertIn(b"AGENTIK_SPEC_DATE", p.stderr)
+
+    def test_a_file_outside_its_place_exits_2_with_the_path_expected(self):
+        cases = (
+            (os.path.join(self.repo, "loans.md"), self.repo),
+            (os.path.join(self.req, "other.md"), self.repo),
+            (os.path.join(self.req, "loans", "loans.md"), self.repo),
+        )
+        for path, cwd in cases:
+            with self.subTest(path=path):
+                self.write(path, desk(1))
+                before = self.snapshot()
+                p = self.run_tool("intake", path, cwd=cwd)
+                self.assertEqual((p.returncode, p.stdout), (2, b""), p.stderr)
+                self.assertIn(self.live.encode(), p.stderr)
+                self.assertEqual(self.snapshot(), before)
+                os.unlink(path)
+
+    def test_a_folder_in_no_checkout_exits_2(self):
+        loose = self.write(os.path.join(self.tmp, "loose", "requirements", "loans.md"), desk(1))
+        before = self.snapshot()
+        p = self.run_tool("intake", loose, cwd=self.tmp)
+        self.assertEqual((p.returncode, p.stdout), (2, b""))
+        self.assertIn(b"no git checkout", p.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_a_log_reqlint_cannot_read_and_a_file_not_utf8_exit_2(self):
+        self.taken(desk(1))
+        line = self.read(self.log)
+        for log, words in ((line + b"\n", b"line 2 is blank"),
+                           (line[:-1], b"line 1 has no newline at its end"),
+                           (line + b"{}\n", b"line 2 is no agentik.spec-intake/1 object")):
+            with self.subTest(log=log[-20:]):
+                self.write(self.log, log)
+                p = self.refused(desk(2), 2)
+                self.assertEqual(p.stdout, b"")
+                self.assertIn(words, p.stderr)
+        self.write(self.log, line)
+        p = self.refused(desk(2).replace(b"Check-out", b"Check\xff"), 2)
+        self.assertIn(b"not UTF-8", p.stderr)
+
+
+class Row4NothingWritten(Checkout):
+    def test_dry_run_runs_every_check_prints_the_delta_and_writes_nothing(self):
+        self.write(self.live, desk(1))
+        before = self.snapshot()
+        out = self.intake(desk(1), "--dry-run").stdout.decode()
+        self.assertTrue(out.endswith("intake: loans revision 1 would be taken in (last none): "
+                                     "requirements/loans/1.md\n"), out)
+        self.assertEqual(self.snapshot(), before)
+        got = json.loads(self.intake(desk(1), "--dry-run", "--json").stdout)
+        self.assertEqual((got["written"], got["delta"]["added"]), (False, ALL_1))
+        self.assertEqual(self.snapshot(), before)
+        self.taken(desk(1))
+        self.write(self.live, desk(2))
+        before = self.snapshot()
+        out = self.intake(desk(2), "--json", "--dry-run")
+        self.assertEqual(json.loads(out.stdout)["delta"]["reworded"], ["R1.4", "R5.2"])
+        self.assertEqual(self.snapshot(), before)
+        self.refused(revised(TWO, 1), 1, "--dry-run")
+
+
+class HolderOutside(Checkout):
+    """The records held outside the checkout, by the resolver's key."""
+
+    def setUp(self):
+        Checkout.setUp(self)
+        hq = self.checkout("hq")
+        records = os.path.join(hq, "repos", "widget")
+        os.makedirs(records)
+        subprocess.run(["git", "-C", self.repo, "config", "--local", "agentik.records",
+                        records], env=self.env, check=True, timeout=30)
+        self.hq_live = os.path.join(hq, "requirements", "loans.md")
+
+    def test_the_holders_file_is_taken_in_and_the_checkouts_own_is_refused(self):
+        self.write(self.live, desk(1))
+        p = self.run_tool("intake", "requirements/loans.md")
+        self.assertEqual((p.returncode, p.stdout), (2, b""))
+        self.assertIn(self.hq_live.encode(), p.stderr)
+        self.write(self.hq_live, desk(1))
+        p = self.run_tool("intake", self.hq_live)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        copy = os.path.join(os.path.dirname(self.hq_live), "loans", "1.md")
+        self.assertTrue(p.stdout.endswith(("(last none): %s\n" % copy).encode()), p.stdout)
+        self.assertEqual(self.read(copy), desk(1))
+        self.assertFalse(os.path.exists(self.keydir))
+
+
 if __name__ == "__main__":
     unittest.main()

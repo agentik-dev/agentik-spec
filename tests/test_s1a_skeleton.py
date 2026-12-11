@@ -26,8 +26,8 @@ with open(os.path.join(ROOT, "plugin", ".claude-plugin", "plugin.json"), encodin
 # R6: the rows doctor prints, by id, in order
 IDS = ["python", "tool", "marketplace", "plugin"]
 # R4: the verbs help lists, in order; the verbs of later packets are unknown until then
-VERBS = ["lint", "doctor", "describe", "install-cli"]
-NOT_BUILT = ("intake", "status")
+VERBS = ["lint", "intake", "doctor", "describe", "install-cli"]
+NOT_BUILT = ("status",)
 STUB = """#!/bin/sh
 case "$*" in
     "plugin marketplace list --json") printf '%s\\n' "$STUB_MARKETPLACES" ;;
@@ -149,6 +149,9 @@ class Row2Describe(Home):
             "summary": "Product requirements taken in; behaviour statements proved by tests.",
             "repo": "agentik-dev/agentik-spec", "plugin": "spec@agentik", "needs": [],
             "verbs": [{"name": "lint", "summary": "Check a requirements file's form.",
+                       "top": False},
+                      {"name": "intake",
+                       "summary": "Take a ready revision of a requirements file in.",
                        "top": False},
                       {"name": "doctor", "summary": "Check the tool and what it needs.",
                        "top": False},
