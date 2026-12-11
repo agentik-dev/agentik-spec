@@ -1,20 +1,24 @@
 """The spec store's log, its fold, the citation resolver, the acceptance check and the lint.
 
 `spec/log.jsonl` holds one JSON object a line, an `accept` or a `reject` event, its keys in
-the order `event`, `spec`, `date`, `digest`, `adds`, `retires`, `source`, or a milestone's
+the order `event`, `spec`, `date`, `digest`, `adds`, `retires`, `source`; an `adopt` line,
+which `agentik spec adopt` writes with those keys and `as`, the ledger event it takes over
+(`accept`, `import` or `convert`), and which the fold reads as that event; or a milestone's
 `milestone-open` or `milestone-accept` line, which no record's fold reads. The digest is
 `record.digest` of the record file. A record directly in `spec/` counts when the log has an
 accept line and no reject line for it; the statements it adds are in force until a later
 record removes them. The lint holds five invariants:
 
 - I1. A record outside `proposed/` has one digest line, and its file has that digest; the
-  line's `adds` and `retires` are what its file adds and removes.
+  line's `adds` and `retires` are what its file adds and removes. The one exception is a
+  conversion: an `adopt` line read as `convert`, after one read as `import` that adds `N.0`
+  alone, takes the digest over and retires `N.0` alone.
 - I2. Every record file outside `proposed/` has such a line and every line has its file,
   named `NNNN-<slug>.md`.
 - I3. A number is taken once across `spec/` and `spec/proposed/`; a statement is added once,
   by its own record.
 - I4. A statement is removed at most once, by another record, and was in force when that
-  record was accepted.
+  record was accepted; the one exception is a conversion's removal of its own record's `N.0`.
 - I5. `SPEC.md` equals its render.
 
 The lint also names a milestone opened twice or accepted twice, an accept line whose milestone
@@ -34,6 +38,10 @@ LOG = "log.jsonl"
 VIEW = "SPEC.md"
 PROPOSED = "proposed"
 EVENTS = ("accept", "reject")
+# the line `adopt` writes, and the ledger events its `as` names, read as the source's fold
+# reads them
+ADOPT = "adopt"
+AS = ("accept", "import", "convert")
 # a milestone's two events, which no record's fold reads
 MILESTONE_EVENTS = ("milestone-open", "milestone-accept")
 # the highest milestone number, 9 digits as in a `@milestone-M` tag
@@ -44,7 +52,7 @@ CONTROL = re.compile("[\x00-\x1f\x7f\x85\u2028\u2029]")
 # a line's keys in this order, a milestone line's among them; any other key follows them in
 # the order the event holds it
 ORDER = ("event", "spec", "milestone", "date", "digest", "title", "adds", "retires", "source",
-         "commits", "log")
+         "as", "commits", "log")
 RECORD_FILE = re.compile(r"^[0-9][^/]*\.md$")
 WHOLE_RECORD = re.compile(r"^[1-9][0-9]{0,8}\Z")
 LEADING = re.compile(r"^([0-9]+)")
@@ -107,9 +115,11 @@ def _event(number, raw):
         raise Unreadable(LOG, number, "not a JSON object")
     if event.get("event") in MILESTONE_EVENTS:
         return _milestone(number, event)
-    if event.get("event") not in EVENTS:
+    if event.get("event") not in EVENTS + (ADOPT,):
         raise Unreadable(LOG, number, "the event %r is not one of %s"
-                         % (event.get("event"), ", ".join(EVENTS + MILESTONE_EVENTS)))
+                         % (event.get("event"), ", ".join(EVENTS + (ADOPT,) + MILESTONE_EVENTS)))
+    if event["event"] == ADOPT and not isinstance(event.get("as"), str):
+        raise Unreadable(LOG, number, "an adopt line needs `as`, the event it takes over")
     spec = event.get("spec")
     if isinstance(spec, bool) or not isinstance(spec, int) or not 1 <= spec <= MAX_NUMBER:
         raise Unreadable(LOG, number, "spec must be a number from 1 to %d" % MAX_NUMBER)
@@ -218,6 +228,30 @@ def record(kind, parsed, text, date, source=None):
     return event
 
 
+def kind(event):
+    """The event a record line stands for: `accept` or `reject`, or an `adopt` line's `as`
+    where it is one of `AS`; `adopt` for an `as` outside them, which no fold reads."""
+    if event["event"] == ADOPT:
+        return event["as"] if event.get("as") in AS else ADOPT
+    return event["event"]
+
+
+def converted(events):
+    """{N: line} of each record N converted: its first line read as `convert`, where a line
+    of N read as `import` that adds `N.0` alone comes before it. A later convert line, or a
+    first one with no such import line before it, converts nothing; `lint` names each."""
+    found, imported, seen = {}, {}, set()
+    for number, event in numbered(events):
+        if kind(event) == "import":
+            imported.setdefault(event["spec"], event)
+        elif kind(event) == "convert" and event["spec"] not in seen:
+            seen.add(event["spec"])
+            if event["spec"] in imported and \
+                    imported[event["spec"]].get("adds") == ["%d.0" % event["spec"]]:
+                found[event["spec"]] = number
+    return found
+
+
 def numbered(events):
     """(line, event) of each record event, an `accept` or a `reject`, its line its index
     plus one; a milestone line is passed over."""
@@ -233,14 +267,14 @@ class State:
     the statements in force; `removed` {id: (kind, adding_id_or_None, removing_N)};
     `reworded` {old_id: {new_id}}. `events` holds the milestone lines too, which `logged`
     does not; `milestones` {M: (title, (line, open event), (line, accept event))}, the first
-    line of each kind, None where no line of that kind names M. `converted` {N: line} is
-    empty: no event of this store converts a record until `adopt` defines one."""
+    line of each kind, None where no line of that kind names M. `converted` {N: line} of
+    each record's convert line in force, as `converted` finds it."""
 
     def __init__(self, records, events, live, removed, reworded):
         self.records, self.events = records, events
         self.live, self.removed, self.reworded = live, removed, reworded
         self.logged = {}
-        self.converted = {}
+        self.converted = converted(events)
         for number, event in numbered(events):
             self.logged.setdefault(event["spec"], []).append((number, event))
         found = {}
@@ -256,12 +290,19 @@ class State:
 
     def status(self, number):
         """`rejected` from a reject line; `superseded` when record `number` added a
-        statement and none is in force; else `accepted`. A number with no log line raises
-        KeyError: no event decides its status."""
-        kinds = {event["event"] for _, event in self.logged[number]}
+        statement and none is in force; else `accepted`. A record taken over as imported is
+        `imported` while its `N.0` is in force; a converted one is `accepted` while one of
+        its statements is in force. A number with no log line raises KeyError: no event
+        decides its status."""
+        kinds = {kind(event) for _, event in self.logged[number]}
         if "reject" in kinds:
             return "rejected"
         parsed = self.records.get(number)
+        if number in self.converted:
+            return "accepted" if parsed is not None and any(
+                ident in self.live for ident in parsed.adds) else "superseded"
+        if "import" in kinds:
+            return "imported" if "%d.0" % number in self.live else "superseded"
         if parsed is not None and parsed.adds and not any(i in self.live for i in parsed.adds):
             return "superseded"
         return "accepted"
@@ -310,29 +351,52 @@ def _fold(records, events):
     """The `State` of the parsed `records` and the log's `events`."""
     verdicts = {}
     for _line, event in numbered(events):
-        verdicts.setdefault(event["spec"], set()).add(event["event"])
+        verdicts.setdefault(event["spec"], set()).add(kind(event))
     accepted = sorted(n for n, kinds in verdicts.items()
-                      if n in records and "accept" in kinds and "reject" not in kinds)
+                      if n in records and ("accept" in kinds or "import" in kinds)
+                      and "reject" not in kinds)
     added, removals = {}, {}
+    converts = converted(events)
     for number in accepted:
         parsed = records[number]
         for ident, sentence in parsed.adds.items():
             added[ident] = (sentence, number, parsed.area)
-        for old, (kind, by) in parsed.removes.items():
-            removals.setdefault(old, []).append((number, kind, by))
+        if number in converts:
+            # a conversion rewords `N.0` as every statement its file adds, and its file
+            # removes nothing else; `lint` names one that does
+            removals.setdefault("%d.0" % number, []).append((number, "rewords", None))
+            continue
+        for old, (how, by) in parsed.removes.items():
+            removals.setdefault(old, []).append((number, how, by))
     removed, reworded = {}, {}
     for old, items in removals.items():
-        number, kind, by = min(items, key=lambda item: item[0])
-        removed[old] = (kind, by, number)
-        if kind == "rewords":
-            reworded.setdefault(old, set()).add(by)
+        number, how, by = min(items, key=lambda item: item[0])
+        removed[old] = (how, by, number)
+        if how == "rewords":
+            reworded.setdefault(old, set()).update(
+                (by,) if by is not None else records[number].adds)
     live = {ident: value for ident, value in added.items() if ident not in removed}
     return State(records, events, live, removed, reworded)
 
 
+def rebuilt(parsed):
+    """The imported record that the converted file `parsed` was: its one statement `N.0`,
+    the coverage rows' texts joined by one blank."""
+    sentence = " ".join(row.text for row in parsed.coverage)
+    return rec.Record(parsed.keys, parsed.sections,
+                      [rec.Operation("adds", "%d.0" % parsed.number, (), sentence, 0)])
+
+
 def before(state, count):
-    """The fold of the first `count` lines of `state`'s log, over the same record files."""
-    return _fold(state.records, state.events[:count])
+    """The fold of the first `count` lines of `state`'s log, over the same record files. A
+    record whose convert line comes later holds `N.0`, rebuilt from its coverage rows; a line
+    read as `import` counts wherever it stands, as the ledger's import line is its log's
+    first."""
+    records = {number: rebuilt(parsed) if state.converted.get(number, 0) > count else parsed
+               for number, parsed in state.records.items()}
+    return _fold(records, state.events[:count] + [
+        event for event in state.events[count:]
+        if event["event"] not in MILESTONE_EVENTS and kind(event) == "import"])
 
 
 def resolve(ident, state):
@@ -475,6 +539,8 @@ def lint(folder, view_text=None):
     state = _fold(records, events)
     problems += _removals(records, events)
     problems += _milestones(events)
+    if view_text is not None:
+        problems += first_number_problems(view_text)
     for number, parsed in sorted(records.items()):
         if parsed.status == "proposed":
             problems.append("spec record %d: status: proposed, outside proposed/" % number)
@@ -489,6 +555,27 @@ def lint(folder, view_text=None):
     return sorted(problems, key=_order)
 
 
+FIRST_NUMBER = re.compile(r"^first-number[ \t]*:(.*)$")
+
+
+def first_number(view_text):
+    """The value of `SPEC.md`'s `first-number` key as text, None where it has none."""
+    for raw in rec._lines(front_matter(view_text))[1:-1]:
+        match = FIRST_NUMBER.match(rec._bare(raw))
+        if match:
+            return match.group(1).strip(rec.BLANKS)
+    return None
+
+
+def first_number_problems(view_text):
+    """The problem of a `first-number` key that is no number from 1 of at most 9 digits."""
+    value = first_number(view_text)
+    if value is None or rec.NUMBER.match(value):
+        return []
+    return ["%s: first-number holds %r, and it holds a number from 1 of at most %d digits"
+            % (VIEW, value[:40], rec.MAX_DIGITS)]
+
+
 def _leading(name):
     """The leading number of a file name, 0 where it has more than the digits a number
     holds."""
@@ -499,28 +586,93 @@ def _leading(name):
 def _against_the_log(records, texts, events, broken):
     """I1 and I2: one digest line a record, its file's digest, the line's lists its file's,
     a file for each line and a line for each file."""
-    problems, lines = [], {}
+    problems, lines, named = [], {}, set()
     for number, event in numbered(events):
         lines.setdefault(event["spec"], []).append(number)
+        if event["event"] == ADOPT and kind(event) == ADOPT:
+            problems.append("%s:%d: an adopt line's as is %r, not one of %s"
+                            % (LOG, number, event["as"][:40], ", ".join(AS)))
+    converts = converted(events)
     for number, at in sorted(lines.items()):
-        for extra in at[1:]:
-            problems.append("%s:%d: a second digest line for spec record %d, whose first is "
-                            "line %d" % (LOG, extra, number, at[0]))
+        found, in_force = _convert_lines(number, at, events, converts)
+        problems += found
+        named.update(int(problem.split(":")[1]) for problem in found)
         if number in broken:
             continue
         if number not in records:
             problems.append("spec record %d: logged at %s:%d, and no file holds it"
                             % (number, LOG, at[0]))
-        elif len(at) == 1 and rec.digest(texts[number]) != events[at[0] - 1]["digest"]:
+        elif in_force and rec.digest(texts[number]) != events[in_force - 1]["digest"]:
             problems.append("spec record %d: its file differs from the digest logged at %s:%d"
-                            % (number, LOG, at[0]))
+                            % (number, LOG, in_force))
+        elif number in converts and "%d.0" % number in records[number].adds:
+            problems.append("spec record %d: %s:%d converts it, and its file still adds %d.0"
+                            % (number, LOG, converts[number], number))
+        if number in records and number in converts and records[number].removes:
+            problems.append("spec record %d: %s:%d converts it, and its file removes %s"
+                            % (number, LOG, converts[number],
+                               ", ".join(sorted(records[number].removes))))
     for number in sorted(set(records) - set(lines)):
         problems.append("spec record %d: its file has no line in %s" % (number, LOG))
+    last = {event["spec"]: at for at, event in numbered(events) if kind(event) == "convert"}
     for at, event in numbered(events):
-        problem = _listed(event, records.get(event["spec"]), at)
+        if kind(event) == "import" and last.get(event["spec"], 0) > at:
+            # the file is the convert line's now, no longer the import line's
+            continue
+        if at in named:
+            continue
+        parsed = records.get(event["spec"])
+        if kind(event) == "accept" and parsed is not None and \
+                "%d.0" % parsed.number in parsed.adds:
+            problems.append("spec record %d: %s:%d accepts it, and its file adds %d.0, which "
+                            "a line read as import alone adds" % (parsed.number, LOG, at,
+                                                                  parsed.number))
+            continue
+        problem = _listed(event, parsed, at)
         if problem:
             problems.append(problem)
     return problems
+
+
+def _convert_lines(number, at, events, converts):
+    """I1 for record `number`'s digest lines at `at`: (problems, the line whose digest is
+    in force, or None where a second digest line leaves none). One convert line, after an
+    import line of the record, takes the digest over and retires `N.0` alone."""
+    problems, in_force, first = [], at[0], None
+    for extra in at:
+        event = events[extra - 1]
+        if kind(event) != "convert":
+            if extra != at[0]:
+                problems.append("%s:%d: a second digest line for spec record %d, whose first "
+                                "is line %d" % (LOG, extra, number, at[0]))
+                in_force = None
+            continue
+        if first is not None:
+            problems.append("%s:%d: a second convert line for spec record %d, whose first is "
+                            "line %d" % (LOG, extra, number, first))
+            in_force = None
+            continue
+        first = extra
+        imports = [line for line in at
+                   if line < extra and kind(events[line - 1]) == "import"]
+        if not imports:
+            problems.append("%s:%d: a convert line for spec record %d, and no import line of "
+                            "it comes before it" % (LOG, extra, number))
+            in_force = None
+        elif converts.get(number) != extra:
+            problems.append("%s:%d: a convert line for spec record %d, whose import line "
+                            "%s:%d adds %s, not %d.0 alone"
+                            % (LOG, extra, number, LOG, imports[0],
+                               _ids(set(events[imports[0] - 1].get("adds", []))), number))
+            in_force = None
+        elif in_force is not None:
+            in_force = extra
+        if event.get("retires") != ["%d.0" % number]:
+            problems.append("%s:%d: the convert line of spec record %d retires %s, where a "
+                            "convert line retires %d.0 alone"
+                            % (LOG, extra, number, _ids(set(event.get("retires", []))),
+                               number))
+    return problems, in_force
 
 
 def _listed(event, parsed, at):
@@ -530,7 +682,8 @@ def _listed(event, parsed, at):
         return None
     pairs = [(key, set(event.get(key, [])), set(want))
              for key, want in (("adds", parsed.adds), ("retires", parsed.removes))
-             if event["event"] == "accept" or key in event]
+             if (kind(event) in AS or key in event)
+             and not (kind(event) == "convert" and key == "retires")]
     if all(listed == want for _, listed, want in pairs):
         return None
     return "spec record %d: %s:%d lists %s, where its file has %s" % (
@@ -581,17 +734,22 @@ def _removals(records, events):
     the record that added it comes before the line of the record that removes it."""
     accepted, rejected = {}, set()
     for number, event in numbered(events):
-        if event["event"] == "reject":
+        if kind(event) == "reject":
             rejected.add(event["spec"])
         elif event["spec"] in records:
             accepted.setdefault(event["spec"], number)
     for number in rejected:
         accepted.pop(number, None)
     added = {ident for number in accepted for ident in records[number].adds}
-    removers = {}
+    removers, converts, lines = {}, {}, converted(events)
     for number, at in accepted.items():
-        for old in records[number].removes:
+        for old in records[number].removes if number not in lines else ():
             removers.setdefault(old, []).append((at, number))
+    for number, at in lines.items():
+        if number in accepted:
+            converts[number] = at
+            added.add("%d.0" % number)
+            removers.setdefault("%d.0" % number, []).append((at, number))
     problems, early = [], {}
     for old, items in sorted(removers.items()):
         items.sort()
@@ -601,17 +759,23 @@ def _removals(records, events):
         owner = int(old.split(".")[0])
         for at, number in items:
             if owner == number:
-                problems.append("spec record %d: removes its own statement %s" % (number, old))
+                if converts.get(number) != at:
+                    problems.append("spec record %d: removes its own statement %s"
+                                    % (number, old))
             elif old not in added:
                 problems.append("spec record %d: removes %s, which no accepted spec record "
                                 "adds" % (number, old))
-            elif accepted[owner] > at:
-                early.setdefault((number, owner), []).append(old)
-    for (number, owner), olds in sorted(early.items()):
-        problems.append("spec record %d: its line %s:%d comes before spec record %d's accept "
+            else:
+                # N.K, K from 1, of a converted record N is added by its convert line
+                how, then = ("convert", converts[owner]) \
+                    if owner in converts and old != "%d.0" % owner else ("accept",
+                                                                         accepted[owner])
+                if then > at:
+                    early.setdefault((number, owner, how, then), []).append(old)
+    for (number, owner, how, then), olds in sorted(early.items()):
+        problems.append("spec record %d: its line %s:%d comes before spec record %d's %s "
                         "line %s:%d, yet it removes %s" % (number, LOG, accepted[number], owner,
-                                                           LOG, accepted[owner],
-                                                           ", ".join(olds)))
+                                                           how, LOG, then, ", ".join(olds)))
     return problems
 
 

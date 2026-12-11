@@ -21,7 +21,8 @@ import datetime
 import hashlib
 import re
 
-STATUSES = ("proposed", "accepted", "superseded", "rejected")
+# `imported` is the status of a record `adopt` takes over as a whole statement `N.0`
+STATUSES = ("proposed", "accepted", "superseded", "rejected", "imported")
 REQUIRED = ("spec", "title", "status", "area", "date")
 OPTIONAL = ("source", "adr", "proof")
 STATEMENTS = "Statements"

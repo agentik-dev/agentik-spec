@@ -488,7 +488,7 @@ class TheInvariants(Temp):
         self.write("spec/log.jsonl", log + "\n")
         self.check("log.jsonl:3: a blank line, which readers skip; delete it")
         self.write("spec/log.jsonl", log + '{"event":"import","spec":9}\n')
-        self.check("log.jsonl:3: the event 'import' is not one of accept, reject, "
+        self.check("log.jsonl:3: the event 'import' is not one of accept, reject, adopt, "
                    "milestone-open, milestone-accept")
 
 
