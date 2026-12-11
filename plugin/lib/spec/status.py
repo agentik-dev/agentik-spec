@@ -471,10 +471,14 @@ def run_states(argv, stdin):
     if keys:
         lists = allocation.read_lists(files, stdin) if files else own_lists()
     found, unread = [], set()
-    for k in keys:
+    # as `allocation --check` reads them: every key's logs of the holder, the keys given first,
+    # so that a log its reader refuses is exit 2 with a key given or none
+    for k in keys + [k for k in allocation.keys_of(holder) if k not in keys]:
         place = allocation.place_of(None, k, holder)
         history = intake.read_log(place.intake, k)
         lines = allocation.read_log(place.log, k)
+        if k not in keys:
+            continue
         known = proposals.proposals_at(place, k)
         one = states.states_of(history, lines, known, lists)
         unread |= one.unread

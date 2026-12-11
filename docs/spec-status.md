@@ -17,8 +17,10 @@ for an intake ([requirements-1.md](requirements-1.md#revisions-that-wait-status-
 
 `status` finds the records holder from the working folder, as `allocation --check` does, and
 reads for each key its intake log, its allocation log and its proposals log, and the title of
-the frozen copy of its last revision. With a key it reads that key; with none, each key of the
-holder that has an intake log, in name order. `--statements FILE`, given once a repo, is a
+the frozen copy of its last revision. With a key it gives that key; with none, each key of the
+holder that has an intake log, in name order. Either way it reads the intake and allocation
+logs of every key of the holder, as `allocation --check` does, so that a log its reader refuses,
+of any key, is exit 2 in every form, nothing written. `--statements FILE`, given once a repo, is a
 statements list as `allocation --check` reads it (`-` reads standard input once); the list
 `statements --json --all --proof [--results FILE]...` prints ([spec-store.md](spec-store.md))
 holds each statement's proof. With no `--statements` it reads the working checkout's own spec

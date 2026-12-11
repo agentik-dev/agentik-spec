@@ -148,6 +148,30 @@ class Refusals(Status):
                 self.assertIn("is not JSON", said)
                 self.refused(with_lists(lists), with_lists(lists))
 
+    def every_form_refused(self, argv):
+        """`argv` refused with `--json` in `allocation --check`'s words, and in the same one
+        line, printed and with `--write`, nothing written."""
+        line = self.refused(argv, argv)
+        for extra in ([], ["--write"]):
+            before = self.snapshot()
+            p = self.run_tool("status", *(argv + extra))
+            self.assertEqual((p.returncode, p.stdout, p.stderr.decode("utf-8")), (2, b"", line))
+            self.assertEqual(self.snapshot(), before)
+        return line
+
+    def test_with_a_key_every_key_of_the_holder_is_read(self):
+        lists = with_lists(self.load("order"))
+        os.makedirs(os.path.join(self.req, "zz"))
+        self.write(os.path.join(self.req, "zz", "intake.jsonl"), b"{bad\n")
+        said = self.every_form_refused([KEY] + lists)
+        self.assertIn("requirements/zz/intake.jsonl: line 1 is not JSON", said)
+        shutil.rmtree(os.path.join(self.req, "zz"))
+        os.rename(os.path.join(self.req, KEY), os.path.join(self.req, "real"))
+        os.symlink("real", os.path.join(self.req, KEY))
+        said = self.every_form_refused([KEY] + lists)
+        self.assertIn("is of key `bakery`, not the file's `real`", said)
+        self.assertFalse(os.path.lexists(os.path.join(self.req, "real", "STATUS.md")))
+
     def test_a_list_its_reader_refuses_and_two_lists_of_one_repo(self):
         lists = self.load("order")
         bad = self.write(os.path.join(self.tmp, "bad.json"), b"[]")
