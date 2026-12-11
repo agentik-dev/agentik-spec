@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """reqlint: the form check of a product requirements file, format requirements/1.
 
-    reqlint.py <file> [--history <log>] [--json]
+    reqlint.py <file> [--history <log>] [--proposals <log>] [--json]
     reqlint.py --help | --version
 
 One file on the standard library alone, at a floor of Python 3.9. It imports nothing else and
@@ -15,7 +15,9 @@ The functions a caller may import:
   after its closing `---`;
 - read_text(path, what): a file's text as UTF-8, or a Usage error in the program's words;
 - read_history(text, key): the lines of an intake log, or a Usage error;
-- lint(doc, history=None): every finding of the file, in line order;
+- read_proposals(data, key): the lines of a proposals log, from its bytes or its text, or a
+  Usage error;
+- lint(doc, history=None, proposals=None): every finding of the file, in line order;
 - digests(doc): the ids, groups, questions, removed ids and answers an intake line holds;
 - report(path, doc, findings, as_json): the program's output for those findings;
 - main(argv=None, out=None, err=None): the program; its output is plain text, byte for byte
@@ -34,6 +36,8 @@ import unicodedata
 FORMAT = "requirements/1"
 SCHEMA = "agentik.reqlint/1"
 INTAKE = "agentik.spec-intake/1"
+PROPOSAL = "agentik.spec-proposal/1"
+CLOSE_WORDS = ("taken", "answered", "declined", "removed")
 KEYS = ("format", "key", "title", "revision", "status")
 SECTIONS = ("Problem", "Goals", "Non-goals", "Requirements", "Qualities", "Terms",
             "Open questions", "Answered", "Removed")
@@ -728,6 +732,55 @@ def read_history(text, key=None):
     return found
 
 
+def read_proposals(data, key=None):
+    """The proposals log's lines as objects, oldest first, from its bytes or its text; a Usage
+    error names the line that cannot be read. Of each line it reads only what the answer lines
+    are checked by: `format`, `key` and `id`; a record's `against` and `proposed`; a close's
+    `closed`, `as` and `text`. A line with `closed` is a close, any other a record."""
+    if isinstance(data, bytes):
+        try:
+            data = data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise Usage("line %d is not UTF-8" % (data.count(b"\n", 0, exc.start) + 1),
+                        "bad_log")
+    found = []
+    lines = data.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()                # the file's final newline is no blank line
+    for n, raw in enumerate(lines, 1):
+        if not raw.strip():
+            raise Usage("line %d is blank" % n, "bad_log")
+        try:
+            obj = json.loads(raw, parse_int=lambda s: int(s) if len(s) <= 20 else None)
+        except (ValueError, RecursionError):
+            raise Usage("line %d is not JSON" % n, "bad_log")
+        if not isinstance(obj, dict) or obj.get("format") != PROPOSAL:
+            raise Usage("line %d is no %s object" % (n, PROPOSAL), "bad_log")
+        if not isinstance(obj.get("key"), str):
+            raise Usage("line %d has no key" % n, "bad_log")
+        if key is not None and obj["key"] != key:
+            raise Usage("line %d is of key `%s`, not the file's `%s`"
+                        % (n, shown(obj["key"]), shown(key)), "bad_log")
+        if not isinstance(obj.get("id"), str) or kind_of(obj["id"]) != "proposal":
+            raise Usage("line %d has no proposal's id, `P<n>`" % n, "bad_log")
+        if "closed" in obj:
+            if not isinstance(obj["closed"], str) or obj["closed"] not in CLOSE_WORDS:
+                raise Usage("line %d closes with none of %s" % (n, ", ".join(CLOSE_WORDS)),
+                            "bad_log")
+            for name in ("as", "text"):
+                if name in obj and not isinstance(obj[name], str):
+                    raise Usage("line %d has `%s` that is no text" % (n, name), "bad_log")
+        else:
+            against = obj.get("against")
+            if not isinstance(against, list) or not all(isinstance(x, str) for x in against):
+                raise Usage("line %d has no `against`, a list of ids" % n, "bad_log")
+            if obj.get("proposed") is not None and not isinstance(obj["proposed"], str):
+                raise Usage("line %d has `proposed` that is neither text nor null" % n,
+                            "bad_log")
+        found.append(obj)
+    return found
+
+
 def _phrases(doc, item, findings):
     def hit(line, rule, words, level, message):
         if words:
@@ -743,9 +796,10 @@ def _phrases(doc, item, findings):
         "%s reads as a name in code; a requirement names behaviour")
 
 
-def lint(doc, history=None):
+def lint(doc, history=None, proposals=None):
     """Every finding of the file, parse's and the lint's, in line order; `history` is the
-    intake log's lines as read_history() gives them."""
+    intake log's lines as read_history() gives them, `proposals` the proposals log's lines as
+    read_proposals() gives them, or None where no proposals log is read."""
     findings = list(doc.findings)
     if doc.stopped:
         return findings
@@ -830,13 +884,17 @@ def digests(doc):
 
 # ---- the program -------------------------------------------------------------------------
 
-def read_text(path, what):
+def read_bytes(path, what):
     try:
         with open(path, "rb") as fh:
-            data = fh.read()
+            return fh.read()
     except OSError as exc:
         raise Usage("%s: cannot read the %s (%s)" % (shown(path, None), what,
                     exc.strerror or exc.__class__.__name__), "bad_file")
+
+
+def read_text(path, what):
+    data = read_bytes(path, what)
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -901,6 +959,7 @@ def main(argv=None, out=None, err=None):
             write(out, "reqlint %s\n" % FORMAT)
             return 0
         path, log, words, seen_json = None, None, list(argv), False
+        proposals_log = None
         while words:
             word = words.pop(0)
             if word == "--json" and not seen_json:
@@ -909,6 +968,12 @@ def main(argv=None, out=None, err=None):
                 if not words:
                     raise Usage("--history names an intake log")
                 log = words.pop(0)
+            elif word == "--proposals":
+                if proposals_log is not None:
+                    raise Usage("--proposals is given twice; reqlint.py --help")
+                if not words:
+                    raise Usage("--proposals names a proposals log")
+                proposals_log = words.pop(0)
             elif word.startswith("-") and word != "-":
                 raise Usage("no option `%s`; reqlint.py --help" % shown(word, 40))
             elif path is None:
@@ -919,17 +984,25 @@ def main(argv=None, out=None, err=None):
             raise Usage("name a requirements file; reqlint.py --help")
         text = read_text(path, "requirements file")
         log_text = read_text(log, "intake log") if log is not None else None
+        proposals_data = read_bytes(proposals_log, "proposals log") \
+            if proposals_log is not None else None
         doc = parse(text)
-        history = None
+        # a log's key is compared only with a key of the right form, so a file with a bad key
+        # shows its `key` finding
+        key = doc.value("key")
+        key = key if key and KEY_VALUE.match(key) else None
+        history = proposals = None
         if log_text is not None:
             try:
-                # the log's key is compared only with a key of the right form, so a file
-                # with a bad key shows its `key` finding
-                key = doc.value("key")
-                history = read_history(log_text, key if key and KEY_VALUE.match(key) else None)
+                history = read_history(log_text, key)
             except Usage as exc:
                 raise Usage("%s: %s" % (shown(log, None), exc.message), exc.code)
-        findings = lint(doc, history)
+        if proposals_data is not None:
+            try:
+                proposals = read_proposals(proposals_data, key)
+            except Usage as exc:
+                raise Usage("%s: %s" % (shown(proposals_log, None), exc.message), exc.code)
+        findings = lint(doc, history, proposals)
         write(out, report(path, doc, findings, as_json))
         return 1 if any(f["level"] == "refused" for f in findings) else 0
     except Usage as exc:
