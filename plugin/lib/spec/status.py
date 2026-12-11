@@ -14,7 +14,7 @@ import re
 
 import reqlint
 
-from .intake import Refusal, error_object, holder_of, shown_path
+from .intake import Refusal, error_object, holder_of, is_live, shown_path
 
 SCHEMA = "agentik.spec.status-check/1"
 BLOCK = 65536
@@ -94,9 +94,9 @@ def scan(start):
         if not name.endswith(".md") or not os.path.realpath(path).startswith(base) \
                 or not os.path.isfile(path):
             continue
-        key = name[:-len(".md")]
         doc = read_front(path)
-        if doc is None or doc.value("key") != key:
+        key = doc.value("key") if doc is not None else None
+        if not key or not is_live(folder, key, path):
             unreadable.append((path, "front matter"))
             continue
         if doc.value("status") != "ready":

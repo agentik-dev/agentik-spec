@@ -158,9 +158,13 @@ class Checkout(Temp):
                 dirs[:] = [d for d in dirs if d != "home"]
             for name in dirs:
                 found[os.path.relpath(os.path.join(top, name), root) + "/"] = None
-            for name in names:
-                with open(os.path.join(top, name), "rb") as fh:
-                    found[os.path.relpath(os.path.join(top, name), root)] = fh.read()
+            for name in names + [d for d in dirs if os.path.islink(os.path.join(top, d))]:
+                path = os.path.join(top, name)
+                if os.path.islink(path):
+                    found[os.path.relpath(path, root)] = "-> " + os.readlink(path)
+                    continue
+                with open(path, "rb") as fh:
+                    found[os.path.relpath(path, root)] = fh.read()
         return found
 
     def intake(self, text, *more, **env):
@@ -405,6 +409,75 @@ class Row3Refusals(Checkout):
                 self.assertIn(self.live.encode(), p.stderr)
                 self.assertEqual(self.snapshot(), before)
                 os.unlink(path)
+
+    def place_refused(self, path, *more):
+        """`intake <path>`: exit 2, one stderr line naming the live file, nothing written."""
+        before = self.snapshot()
+        p = self.run_tool("intake", path, *more)
+        self.assertEqual(p.returncode, 2, (p.stdout, p.stderr))
+        self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
+        if "--json" in more:
+            self.assertFalse(json.loads(p.stdout)["ok"])
+        else:
+            self.assertEqual(p.stdout, b"")
+        self.assertEqual(self.snapshot(), before)
+        return p
+
+    def test_a_hard_link_under_another_name_exits_2_and_status_agrees(self):
+        self.write(self.live, desk(1))
+        os.link(self.live, os.path.join(self.req, "other.md"))
+        p = self.place_refused("requirements/other.md")
+        self.assertIn(self.live.encode(), p.stderr)
+        self.assertEqual(self.run_tool("status", "--check").stdout.decode(),
+                         "spec: loans revision 1 is ready and not taken in (last none); run: "
+                         "agentik spec intake requirements/loans.md\n"
+                         "spec: requirements/other.md: front matter unreadable\n")
+
+    def test_a_name_in_another_case_exits_2_and_status_agrees(self):
+        self.write(os.path.join(self.req, "LOANS.md"), desk(1))
+        if not os.path.exists(self.live):
+            self.skipTest("the file system keeps case apart")
+        for path in ("requirements/LOANS.md", "requirements/loans.md"):
+            for more in ((), ("--dry-run",)):
+                with self.subTest(path=path, more=more):
+                    p = self.place_refused(path, *more)
+                    self.assertIn(self.live.encode(), p.stderr)
+        p = self.run_tool("status", "--check")
+        self.assertEqual(p.stdout, b"spec: requirements/LOANS.md: front matter unreadable\n")
+
+    def test_a_link_that_leaves_the_requirements_folder_exits_2_and_writes_nothing(self):
+        away = os.path.join(self.tmp, "away")
+        os.makedirs(away)
+        self.write(os.path.join(self.tmp, "elsewhere.jsonl"), b"")
+        cases = (
+            ("the key's folder", lambda: os.symlink(away, self.keydir)),
+            ("the log", lambda: (os.makedirs(self.keydir), os.symlink(
+                os.path.join(self.tmp, "elsewhere.jsonl"), self.log))),
+            ("the log, dangling", lambda: (os.makedirs(self.keydir), os.symlink(
+                os.path.join(self.tmp, "nothing.jsonl"), self.log))),
+            ("the copy, inside", lambda: (os.makedirs(self.keydir), os.symlink(
+                "../loans.md", os.path.join(self.keydir, "1.md")))),
+            ("the copy, dangling", lambda: (os.makedirs(self.keydir), os.symlink(
+                "0.md", os.path.join(self.keydir, "1.md")))),
+            ("the live file", lambda: (os.unlink(self.live), os.symlink(
+                self.write(os.path.join(self.repo, "docs", "loans.md"), desk(1)), self.live))),
+        )
+        for what, make in cases:
+            with self.subTest(what=what):
+                self.write(self.live, desk(1))
+                make()
+                try:
+                    for more in ((), ("--dry-run",), ("--json",)):
+                        self.place_refused("requirements/loans.md", *more)
+                finally:
+                    if os.path.islink(self.keydir):
+                        os.unlink(self.keydir)
+                    else:
+                        shutil.rmtree(self.keydir, True)
+                    if os.path.islink(self.live):
+                        os.unlink(self.live)
+                    for name in os.listdir(away):
+                        os.unlink(os.path.join(away, name))
 
     def test_a_folder_in_no_checkout_exits_2(self):
         loose = self.write(os.path.join(self.tmp, "loose", "requirements", "loans.md"), desk(1))

@@ -66,6 +66,31 @@ def holder_of(start):
     return holder
 
 
+def is_live(folder, key, path):
+    """Whether `path` is the live file of `key` in the requirements folder `folder`: an entry of
+    that folder whose name, as the path gives it and as the folder lists it, is `<key>.md` byte
+    for byte, that leads out of the folder through no link, and that is the same file as
+    `<folder>/<key>.md`. So a name in another case on a file system that folds case, or a hard
+    link under another name, is not the live file. `intake` and `status --check` both ask this,
+    so the two never disagree about a file."""
+    name = key + ".md"
+    base = os.path.realpath(folder)
+    if os.path.basename(path) != name or not within(folder, path) \
+            or os.path.realpath(os.path.dirname(os.path.abspath(path))) != base:
+        return False
+    try:
+        return name in os.listdir(base) and os.path.isfile(path) \
+            and os.path.samefile(path, os.path.join(folder, name))
+    except OSError:
+        return False
+
+
+def within(folder, path):
+    """Whether `path`, resolved through any link, lies inside the requirements folder."""
+    base = os.path.realpath(folder) + os.sep
+    return os.path.realpath(path).startswith(base)
+
+
 def today(env):
     value = env.get(DATE_VARIABLE)
     if value is None:
@@ -263,21 +288,25 @@ def run(argv, env):
                       "`-`, so the file has no place under %s"
                       % (reqlint.shown(path, None), reqlint.shown(folder, None)), "bad_place")
     live = os.path.join(folder, key + ".md")
-    try:
-        same = os.path.samefile(path, live)
-    except OSError:
-        same = False
-    if not same:
+    if not is_live(folder, key, path):
         raise Refusal("%s: the requirements file of key `%s` is %s"
                       % (reqlint.shown(path, None), key, reqlint.shown(live, None)), "bad_place")
     keydir = os.path.join(folder, key)
     log = os.path.join(keydir, "intake.jsonl")
-    history = read_log(log, key)
-    previous = history[-1]["revision"] if history else None
-    findings = reqlint.lint(doc, history)
+    for what, where in (("the folder", keydir), ("the intake log", log)):
+        if not within(folder, where):
+            raise Refusal("%s: %s %s leads out of %s through a link"
+                          % (reqlint.shown(path, None), what, reqlint.shown(where, None),
+                             reqlint.shown(folder, None)), "bad_place")
     revision = doc.value("revision")
     revision = int(revision) if revision and reqlint.REVISION.match(revision) else None
     copy = os.path.join(keydir, "%d.md" % revision) if revision else None
+    if copy and os.path.islink(copy):
+        raise Refusal("%s: the frozen copy's path %s is a link"
+                      % (reqlint.shown(path, None), reqlint.shown(copy, None)), "bad_place")
+    history = read_log(log, key)
+    previous = history[-1]["revision"] if history else None
+    findings = reqlint.lint(doc, history)
     refused = None
     if any(f["level"] == "refused" for f in findings):
         refused = "lint"
