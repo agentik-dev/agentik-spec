@@ -20,6 +20,7 @@ import datetime
 import json
 import os
 import re
+import sys
 
 import reqlint
 
@@ -476,14 +477,222 @@ def state_of(item):
     return "deferred" if "deferred" in item.line else "proposal"
 
 
-def main(argv, out, err, env=None):
+# ---- the check ---------------------------------------------------------------------------
+
+CHECK_SCHEMA = "agentik.spec.allocation/1"
+STATEMENTS_SCHEMA = "agentik.spec.statements/1"
+STATES = (("allocated", "allocated"), ("choices", "by choices alone"),
+          ("deferred", "deferred"), ("proposal", "to a proposal"), ("held", "held"),
+          ("owed", "owed"))
+BY = {"rewords": "reworded as", "replaces": "replaced by"}
+
+
+def parse_check(argv):
+    """(key or None, the --statements values, as_json); a Refusal for a usage error."""
+    words, files, as_json, check = [], [], False, False
+    i = 0
+    while i < len(argv):
+        word = argv[i]
+        name = word.split("=", 1)[0]
+        if word == "--check" and not check:
+            check, i = True, i + 1
+        elif word == "--json" and not as_json:
+            as_json, i = True, i + 1
+        elif name == "--statements":
+            value, i = _value(argv, i, word, name)
+            if value == "-" and "-" in files:
+                raise Refusal("--statements - reads standard input once, and it is given twice")
+            files.append(value)
+        elif word.startswith("-"):
+            raise Refusal("no option `%s` with --check; agentik spec allocation --help"
+                          % reqlint.shown(word))
+        else:
+            words.append(word)
+            i += 1
+    if len(words) > 1:
+        raise Refusal("--check takes one key or none; agentik spec allocation --help")
+    return (words[0] if words else None), files, as_json
+
+
+def _list_of(name, data):
+    """One statements list's (repo, {id: statement}, {id: by} or None), from its bytes."""
+    shown = "standard input" if name == "-" else reqlint.shown(name, None)
+    try:
+        obj = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        raise Refusal("%s is not JSON" % shown, "bad_statements")
+    good = isinstance(obj, dict) and obj.get("schema") == STATEMENTS_SCHEMA \
+        and isinstance(obj.get("repo"), str) and re.match(r"^%s\Z" % _REPO, obj["repo"]) \
+        and isinstance(obj.get("statements"), list) \
+        and all(isinstance(s, dict) and isinstance(s.get("id"), str) for s in obj["statements"]) \
+        and isinstance(obj.get("removed", []), list) \
+        and all(isinstance(s, dict) and isinstance(s.get("id"), str)
+                for s in obj.get("removed", []))
+    if not good:
+        raise Refusal("%s is no %s object of `agentik spec statements --json`"
+                      % (shown, STATEMENTS_SCHEMA), "bad_statements")
+    live = dict((s["id"], s) for s in obj["statements"])
+    removed = None
+    if "removed" in obj:
+        removed = dict((s["id"], s.get("by") if isinstance(s.get("by"), dict) else {})
+                       for s in obj["removed"])
+    return obj["repo"], live, removed
+
+
+def read_lists(files, stdin):
+    """{repo: (live, removed)} of the --statements files, or of the working checkout's own
+    store where none is given and it has one."""
+    found = {}
+    if not files:
+        from . import store
+        try:
+            here = store.place(os.getcwd())
+            obj = store.statements_answer(here, True) if here.exists() else None
+        except store.Refusal as exc:
+            raise Refusal("the working checkout's spec store cannot be read: %s"
+                          % exc.message, "bad_statements")
+        if obj is not None:
+            repo, live, removed = _list_of("the store", json.dumps(obj).encode("utf-8"))
+            found[repo] = (live, removed)
+        return found
+    for name in files:
+        if name == "-":
+            data = stdin.read()
+        else:
+            try:
+                with open(name, "rb") as fh:
+                    data = fh.read()
+            except OSError as exc:
+                raise Refusal("%s: cannot read the statements list (%s)" % (
+                    reqlint.shown(name, None), exc.strerror or exc.__class__.__name__),
+                    "bad_statements")
+        repo, live, removed = _list_of(name, data)
+        if repo in found:
+            raise Refusal("two statements lists of the repo `%s`" % repo)
+        found[repo] = (live, removed)
+    return found
+
+
+def keys_of(holder):
+    """The keys of the holder that have an intake log, in name order."""
+    folder = os.path.join(holder, "requirements")
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return []
+    return [n for n in names if reqlint.KEY_VALUE.match(n)
+            and os.path.isfile(os.path.join(folder, n, "intake.jsonl"))]
+
+
+def _gone_why(value, removed):
+    repo = value.split("/", 1)[0]
+    by = (removed or {}).get(value.split("/", 1)[1])
+    if by is None:
+        return "%s, not in %s's list" % (value, repo)
+    if by.get("statement"):
+        return "%s, %s %s/%s" % (value, BY.get(by.get("kind"), "replaced by"), repo,
+                                 by["statement"])
+    return "%s, retired by spec record %s" % (value, by.get("record"))
+
+
+def check_key(key, items, lists):
+    """The findings of one key's ids: (id, finding, statement, said) in the ids' order."""
+    findings = []
+    for item in items:
+        if item.held:
+            continue
+        if item.line is None:
+            findings.append((item.id, "owed", None, "owed since revision %d" % item.due))
+            continue
+        for value in item.line.get("statements", []):
+            repo, number = value.split("/", 1)
+            if repo not in lists:
+                findings.append((item.id, "unread", value, "unread: %s, no list of %s given"
+                                 % (value, repo)))
+            elif number not in lists[repo][0]:
+                findings.append((item.id, "not in force", value,
+                                 "not in force: " + _gone_why(value, lists[repo][1])))
+    return findings
+
+
+def unallocated(lists, named):
+    """Each spec record of the lists with statements no line in force names: (repo, record,
+    [statement values]), by repo and record."""
+    found = collections.OrderedDict()
+    for repo in sorted(lists):
+        for ident, s in lists[repo][0].items():
+            value = "%s/%s" % (repo, ident)
+            if value not in named:
+                record = s.get("record") if type(s.get("record")) is int \
+                    else int(ident.split(".")[0]) if ident.split(".")[0].isdigit() else 0
+                found.setdefault((repo, record), []).append(value)
+    return [(repo, record, values) for (repo, record), values in found.items()]
+
+
+def run_check(argv, env, stdin):
+    """(exit, stdout text); raises Refusal for exit 2. It writes nothing."""
+    key, files, as_json = parse_check(argv)
+    holder = holder_of(os.getcwd())
+    if key is not None:
+        place = place_of(None, key, holder)
+        if not os.path.isfile(place.intake):
+            raise Refusal("key `%s` has no intake log %s" % (key, reqlint.shown(
+                place.intake, None)), "bad_place")
+        keys = [key]
+    else:
+        keys = keys_of(holder)
+    lists = read_lists(files, stdin) if keys else {}
+    report, findings, named = [], [], set()
+    for k in keys:
+        place = place_of(None, k, holder)
+        history = intake.read_log(place.intake, k)
+        items = due_of(history, read_log(place.log, k))
+        for item in items:
+            if item.line is not None:
+                named.update(item.line.get("statements", []))
+        report.append((k, history[-1]["revision"] if history else None, items))
+        findings.extend((k,) + f for f in check_key(k, items, lists))
+    spare = unallocated(lists, named)
+    code = 1 if findings else 0
+    if as_json:
+        keys_json = []
+        for k, revision, items in report:
+            counts = collections.OrderedDict((s, 0) for s, _ in STATES)
+            ids = []
+            for item in items:
+                state = state_of(item)
+                counts[state] += 1
+                ids.append({"id": item.id, "due": item.due, "state": state,
+                            "line": item.line, "held": item.held})
+            keys_json.append({"key": k, "revision": revision, "counts": counts, "ids": ids})
+        obj = {"schema": CHECK_SCHEMA, "ok": True, "tool": "spec", "keys": keys_json,
+               "lists": sorted(lists),
+               "findings": [{"key": k, "id": i, "finding": f, "statement": s, "said": said}
+                            for k, i, f, s, said in findings],
+               "unallocated": [{"repo": r, "record": n, "statements": v}
+                               for r, n, v in spare]}
+        return code, json.dumps(obj, ensure_ascii=True) + "\n"
+    out = ["allocation: %s: %s: %s" % (k, i, said) for k, i, _f, _s, said in findings]
+    out.extend("unallocated: %s/%d: %s" % (r, n, " ".join(v)) for r, n, v in spare)
+    for k, revision, items in report:
+        counts = collections.Counter(state_of(item) for item in items)
+        out.append("allocation: %s revision %s: %s" % (k, revision, ", ".join(
+            "%d %s" % (counts[s], words) for s, words in STATES)))
+    return code, "".join(x + "\n" for x in out)
+
+
+def main(argv, out, err, env=None, stdin=None):
     env = os.environ if env is None else env
     argv = list(argv)
+    check = "--check" in argv
     try:
-        code, text = run_write(argv, env)
+        if check:
+            code, text = run_check(argv, env, stdin if stdin is not None else sys.stdin.buffer)
+        else:
+            code, text = run_write(argv, env)
     except Refusal as exc:
         if "--json" in argv:
-            reqlint.write(out, error_object(WRITE_SCHEMA, exc))
+            reqlint.write(out, error_object(CHECK_SCHEMA if check else WRITE_SCHEMA, exc))
         reqlint.write(err, "allocation: %s\n" % exc.message)
         return 2
     reqlint.write(out, text)

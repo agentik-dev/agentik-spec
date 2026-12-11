@@ -6,6 +6,7 @@
     agentik-spec status --check [--json]
     agentik-spec allocation <key> <id>... (--to R/N.K)... (--choice R/N)... | --defer REASON
                  [--dry-run] [--json]
+    agentik-spec allocation --check [<key>] [--statements FILE]... [--json]
     agentik-spec propose --title T --area A [--adr N] [--statement S ...] [--retires A.B ...]
                  | --renumber N [--repo DIR]
     agentik-spec accept N [N ...] [--except N.K ...] --source S | --preview [--repo DIR]
@@ -70,6 +71,7 @@ EXITS = (
     "  0  done (warnings pass)",
     "  1  lint: a finding refused; intake, accept, reject, milestone accept: refused;",
     "     allocation: an id refused;",
+    "     allocation --check: an id owed, a statement not in force or unread;",
     "     propose: a draft the check refuses;",
     "     render --check: a problem; trace --lint: a refused file or tag; log",
     "     --milestone: a milestone accepted twice; doctor: a check failed",
@@ -117,6 +119,7 @@ DETAIL = {
         "usage: agentik spec allocation <key> <id>... (--to <repo>/<N.K>)...",
         "           (--choice <repo>/<N>)... [--dry-run] [--json]",
         "       agentik spec allocation <key> <id>... --defer <reason> [--dry-run] [--json]",
+        "       agentik spec allocation --check [<key>] [--statements FILE]... [--json]",
         "",
         "Appends one line to requirements/<key>/allocation.jsonl in the records holder",
         "for each sentence or quality <id>, at the last revision the intake took in: the",
@@ -129,7 +132,20 @@ DETAIL = {
         "Exit 1: an id refused, each named: no revision taken in, not in the last",
         "revision, removed, a goal, a non-goal or a group, or held by an open question;",
         "exit 2: usage, a key with no folder, a path that leaves requirements/, or a log",
-        "that cannot be read. The page is docs/spec-allocation.md.",
+        "that cannot be read.",
+        "",
+        "--check reads only. For <key>, or each key with an intake log in name order, each",
+        "sentence and quality of the last revision is due at the newest revision that",
+        "added, reworded, released it or changed its group; a line at that revision or",
+        "later accounts for it. FILE holds one `statements --json` object, with or without",
+        "--all; `-` is standard input, once; with no FILE the working checkout's own store",
+        "is read. Exit 1, one line each: owed (no line, no question holds it), not in",
+        "force (a statement its repo's list lacks, with what took its place under --all),",
+        "unread (a statement of a repo with no list). It lists each spec record's",
+        "statements no line in force names (`unallocated:`) and ends with one line a key:",
+        "its revision and counts. --json prints one agentik.spec.allocation/1 object.",
+        "Exit 2: usage, a key with no intake log, or a log or list that cannot be read.",
+        "The page is docs/spec-allocation.md.",
     ),
     "propose": (
         "usage: agentik spec propose --title T --area A [--adr N] [--repo DIR]",
