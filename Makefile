@@ -12,7 +12,7 @@ export PY
 FLOOR ?= /usr/bin/python3
 
 .PHONY: check check-unlocked test lint doclint hygiene hygiene-range plugin-version-check \
-	descriptions validate readme-top ledger doctor install stamp
+	descriptions validate readme-top ledger doctor install stamp reqlint-sum reqlint-sum-write
 
 # GUIDE section 5: one gate per tree (.check.lock), an 840 s wall under the gate's verify limit, held off above load 4 x cores.
 # A last stderr line `bounded: stop: lock|load|wall` is unrun, never red.
@@ -20,7 +20,15 @@ check:
 	@$(PY) scripts/bounded --lock .check.lock --wall 840 --load 4 -- $(MAKE) check-unlocked
 
 # The hygiene scan runs last, so a red there still shows every other gate.
-check-unlocked: test lint doclint plugin-version-check descriptions validate readme-top ledger hygiene
+check-unlocked: test lint reqlint-sum doclint plugin-version-check descriptions validate readme-top ledger hygiene
+
+# reqlint.py travels alone, told from another copy by its SHA-256: the sum file beside it holds
+# that sum in `shasum -c` form; reqlint-sum-write writes it after a change to reqlint.py.
+reqlint-sum:
+	@shasum -a 256 -c --status plugin/lib/reqlint.sha256 || { echo "reqlint-sum: plugin/lib/reqlint.py differs from plugin/lib/reqlint.sha256; run make reqlint-sum-write"; exit 1; }
+
+reqlint-sum-write:
+	shasum -a 256 plugin/lib/reqlint.py > plugin/lib/reqlint.sha256
 
 test:
 	@echo "test: $(PY)"
@@ -34,7 +42,7 @@ lint:
 	PYTHONDONTWRITEBYTECODE=1 $(PY) -c 'import ast, sys; [ast.parse(open(f, encoding="utf-8").read(), f) for f in sys.argv[1:]]' plugin/lib/agentik-spec scripts/stamp
 	PYTHONDONTWRITEBYTECODE=1 $(PY) -c 'import os, sys; [compile(open(os.path.join(d, f), encoding="utf-8").read(), os.path.join(d, f), "exec") for top in sys.argv[1:] for d, _, fs in os.walk(top) for f in fs if f.endswith(".py")]' plugin/lib tests
 	@if $(PY) -m pyflakes --version >/dev/null 2>&1; then \
-	echo "lint: pyflakes"; $(PY) -m pyflakes plugin/lib/spec tests; \
+	echo "lint: pyflakes"; $(PY) -m pyflakes plugin/lib/spec plugin/lib/reqlint.py tests; \
 	else echo "lint: pyflakes unrun, not installed for $(PY)"; fi
 
 # scripts/doclint stays byte-identical across the repos (GUIDE section 6), held by its sum.

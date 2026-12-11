@@ -6,6 +6,7 @@ launcher runs the code under this interpreter (AGENTIK_PYTHON), so the suite und
 interpreter and again under /usr/bin/python3 tests each.
 """
 
+import io
 import json
 import os
 import re
@@ -18,14 +19,15 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LAUNCHER = os.path.join(ROOT, "plugin", "bin", "agentik-spec")
+LIB = os.path.join(ROOT, "plugin", "lib")
 with open(os.path.join(ROOT, "plugin", ".claude-plugin", "plugin.json"), encoding="utf-8") as _fh:
     VERSION = json.load(_fh)["version"]
 
 # R6: the rows doctor prints, by id, in order
 IDS = ["python", "tool", "marketplace", "plugin"]
 # R4: the verbs help lists, in order; the verbs of later packets are unknown until then
-VERBS = ["doctor", "describe", "install-cli"]
-NOT_BUILT = ("lint", "intake", "status")
+VERBS = ["lint", "doctor", "describe", "install-cli"]
+NOT_BUILT = ("intake", "status")
 STUB = """#!/bin/sh
 case "$*" in
     "plugin marketplace list --json") printf '%s\\n' "$STUB_MARKETPLACES" ;;
@@ -34,6 +36,22 @@ case "$*" in
 esac
 """
 LISTED = '[{"name": "other", "source": "github"}, {"name": "agentik", "source": "github"}]'
+# review 1 N2: a `claude` whose grandchild leaves the process group and keeps the pipe open
+ESCAPES = """#!/bin/sh
+"$STUB_PY" -c "import os, time; os.setsid(); time.sleep(6)" &
+sleep 30
+"""
+# an audit hook that names each process the code would start (review 1 N3)
+AUDIT = """import sys
+def hook(event, args):
+    if event in ("subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn",
+                 "os.fork", "os.forkpty"):
+        sys.stderr.write("started: %s\\n" % event)
+sys.addaudithook(hook)
+sys.path.insert(0, sys.argv[1])
+from spec.cli import main
+raise SystemExit(main(["describe", "--json"]))
+"""
 INSTALLED = '[{"id": "spec@agentik", "version": "0.1.0", "enabled": true}]'
 
 
@@ -61,19 +79,21 @@ class Home(unittest.TestCase):
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               universal_newlines=True, timeout=60)
 
-    def files(self):
+    def files(self, root=None):
+        root = self.home if root is None else root
         found = set()
-        for top, _, names in os.walk(self.home):
+        for top, _, names in os.walk(root):
             for name in names:
-                found.add(os.path.relpath(os.path.join(top, name), self.home))
+                found.add(os.path.relpath(os.path.join(top, name), root))
         return found
 
 
 class Row1Surface(Home):
     def test_version_names_the_tool_and_the_version(self):
         p = self.run_tool("--version")
-        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "agentik-spec 0.1.0\n", ""))
-        self.assertEqual(VERSION, "0.1.0")
+        self.assertEqual((p.returncode, p.stdout, p.stderr),
+                         (0, "agentik-spec %s\n" % VERSION, ""))
+        self.assertRegex(VERSION, r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
     def test_unknown_verbs_exit_2_on_one_stderr_line(self):
         for word in ("nosuch", "--nosuch") + NOT_BUILT:
@@ -88,12 +108,12 @@ class Row1Surface(Home):
             self.assertEqual((p.returncode, p.stdout), (2, ""), argv)
             self.assertEqual(len(p.stderr.splitlines()), 1, (argv, p.stderr))
 
-    def test_help_lists_the_three_verbs_and_names_no_verb_not_built(self):
+    def test_help_lists_the_verbs_and_names_no_verb_not_built(self):
         p = self.run_tool("--help")
         self.assertEqual(p.returncode, 0)
         verbs = [ln.split()[0] for ln in p.stdout.splitlines()
                  if ln.startswith("  ") and ln.split() and not ln.split()[0][:1] in "-0123"]
-        self.assertEqual(verbs[:3], VERBS)
+        self.assertEqual(verbs[:len(VERBS)], VERBS)
         pages = [p.stdout]
         for verb in VERBS:
             v = self.run_tool(verb, "--help")
@@ -104,11 +124,21 @@ class Row1Surface(Home):
                 self.assertIsNone(re.search(r"\b%s\b" % word, page), (word, page))
 
 
+class HelpWords(Home):
+    def test_help_help_and_help_version_answer_as_the_top_help(self):
+        # review 1 N9: the top help names `version` and `help`
+        top = self.run_tool("--help")
+        for word in ("help", "version"):
+            p = self.run_tool("help", word)
+            self.assertEqual((p.returncode, p.stdout, p.stderr), (0, top.stdout, ""), word)
+
+
 class Row2Describe(Home):
     def test_describe_json_is_one_object_inside_1s_writing_only_the_cache(self):
-        before = self.files()
+        # review 1 N7: the temp folder and the plugin tree are watched too, not HOME alone
+        before, plugin = self.files(self.tmp), self.files(os.path.join(ROOT, "plugin"))
         start = time.monotonic()
-        p = self.run_tool("describe", "--json")
+        p = self.run_tool("describe", "--json", TMPDIR=self.tmp)
         took = time.monotonic() - start
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         self.assertLess(took, 1.0)
@@ -118,7 +148,9 @@ class Row2Describe(Home):
             "schema": "agentik.describe/1", "ok": True, "tool": "spec", "version": VERSION,
             "summary": "Product requirements taken in; behaviour statements proved by tests.",
             "repo": "agentik-dev/agentik-spec", "plugin": "spec@agentik", "needs": [],
-            "verbs": [{"name": "doctor", "summary": "Check the tool and what it needs.",
+            "verbs": [{"name": "lint", "summary": "Check a requirements file's form.",
+                       "top": False},
+                      {"name": "doctor", "summary": "Check the tool and what it needs.",
                        "top": False},
                       {"name": "describe", "summary": "Print what the suite reads of the tool.",
                        "top": False},
@@ -127,8 +159,17 @@ class Row2Describe(Home):
             "reads": [{"kind": "doctor", "name": "doctor", "argv": ["doctor", "--json"]}],
         })
         self.assertLess(len(got["summary"]), 80)
-        new = self.files() - before
-        self.assertEqual([f for f in new if not f.startswith(".cache/agentik/")], [])
+        new = self.files(self.tmp) - before
+        self.assertEqual([f for f in new if not f.startswith("home/.cache/agentik/")], [])
+        self.assertEqual(self.files(os.path.join(ROOT, "plugin")), plugin)
+
+    def test_describe_starts_no_process(self):
+        # review 1 N3: an audit hook names any process the verb would start
+        p = subprocess.run([sys.executable, "-B", "-I", "-c", AUDIT, LIB], env=self.env,
+                           cwd=self.home, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True, timeout=60)
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertEqual(json.loads(p.stdout)["schema"], "agentik.describe/1")
 
     def test_describe_alone_and_with_another_word_exit_2(self):
         for argv in (["describe"], ["describe", "--json", "config"]):
@@ -181,6 +222,47 @@ class Row3Doctor(Home):
         self.assertEqual(p.returncode, 3)
         plain, _ = self.doctor(STUB_MARKETPLACES="not json")
         self.assertEqual(plain.returncode, 3)
+
+    def test_a_list_holding_a_non_object_is_unknown(self):
+        # review 1 N6: never "not listed"
+        p, got = self.doctor("--json", STUB_PLUGINS="[1, 2, 3]",
+                             STUB_MARKETPLACES='[{"name": "agentik"}, "agentik"]')
+        rows = {c["name"]: c["status"] for c in got["checks"]}
+        self.assertEqual((rows["marketplace"], rows["plugin"]), ("unknown", "unknown"))
+        self.assertEqual(p.returncode, 3)
+
+    def in_process(self, stub_text, timeout):
+        """spec.doctor imported here, its TIMEOUT set to `timeout`, a stub `claude` first."""
+        if LIB not in sys.path:
+            sys.path.insert(0, LIB)
+            self.addCleanup(sys.path.remove, LIB)
+        from spec import doctor
+        self.addCleanup(setattr, doctor, "TIMEOUT", doctor.TIMEOUT)
+        doctor.TIMEOUT = timeout
+        stub = os.path.join(self.stubs, "claude")
+        with open(stub, "w") as fh:
+            fh.write(stub_text)
+        return doctor, dict(self.env, STUB_PY=sys.executable)
+
+    def test_a_list_that_times_out_is_unknown_and_exits_3(self):
+        # review 1 N4
+        doctor, env = self.in_process("#!/bin/sh\nexec sleep 20\n", 1)
+        from agentik_term import term
+        out, err = io.StringIO(), io.StringIO()
+        code = doctor.cmd_doctor(term.Term(out=out, err=err, env={}), as_json=True, env=env)
+        rows = {c["name"]: c for c in json.loads(out.getvalue())["checks"]}
+        for name in ("marketplace", "plugin"):
+            self.assertEqual(rows[name]["status"], "unknown", rows[name])
+            self.assertIn("timed out", rows[name]["detail"])
+        self.assertEqual(code, 3)
+
+    def test_a_grandchild_holding_the_pipe_ends_the_read_inside_its_bound(self):
+        # review 1 N2: the drain after the kill is bounded, so the read ends inside 20 s
+        doctor, env = self.in_process(ESCAPES, 1)
+        start = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            doctor.bounded([os.path.join(self.stubs, "claude")], env)
+        self.assertLess(time.monotonic() - start, 5)
 
     def test_a_failing_list_is_unknown(self):
         p, got = self.doctor("--json", STUB_PLUGINS="{}")
@@ -301,14 +383,15 @@ class Stamp(Home):
         self.assertEqual((again.returncode, self.manifest()), (0, "0.1.1"))
 
     def test_an_empty_base_is_main_and_a_prerelease_moves_its_last_number(self):
-        self.branch_at("1.0.0-alpha.3", "1.0.0-alpha.3")
+        # review 1 N5: main and the branch differ, so a base read as HEAD gives alpha.2
+        self.branch_at("1.0.0-alpha.3", "1.0.0-alpha.1")
         p = self.stamp("STAMP_BASE=")
         self.assertEqual((p.returncode, self.manifest()), (0, "1.0.0-alpha.4"), p.stderr)
 
     def test_stamp_version_is_taken_and_must_be_above_main(self):
         self.branch_at("0.1.0", "0.1.0")
-        p = self.stamp("STAMP_VERSION=0.2.0")
-        self.assertEqual((p.returncode, self.manifest()), (0, "0.2.0"), p.stderr)
+        p = self.stamp("STAMP_VERSION=0.2.1")
+        self.assertEqual((p.returncode, self.manifest()), (0, "0.2.1"), p.stderr)
         self.manifest("0.1.0")
         p = self.stamp("STAMP_VERSION=0.1.0")
         self.assertEqual((p.returncode, self.manifest()), (2, "0.1.0"))
