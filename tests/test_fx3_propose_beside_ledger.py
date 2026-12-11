@@ -7,8 +7,10 @@ its temp folder, with the user's git configuration switched off. The records are
 """
 
 import os
+import re
+import subprocess
 
-from tests.test_sb1_store import Temp
+from tests.test_sb1_store import LAUNCHER, ROOT, Temp
 from tests.test_sb3_adopt import NINE
 
 PROPOSE = ("propose", "--title", "Dumps name their size", "--area", "Transport",
@@ -106,3 +108,26 @@ class AdoptAfterPropose(Beside):
         self.assertIn("and adopt makes one only where none exists; nothing written",
                       p.stderr.decode("utf-8"))
 
+
+class TheSurface(Temp):
+    def test_no_page_or_help_says_propose_is_refused_beside_a_ledger(self):
+        names = subprocess.run(["git", "-C", ROOT, "ls-files", "-z", "--", "plugin", "docs",
+                                "README.md"], env=self.env, check=True, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, timeout=30).stdout.split(b"\0")
+        names = [n.decode("utf-8") for n in names if n]
+        self.assertIn("README.md", names)
+        for name in names:
+            with open(os.path.join(ROOT, name), "rb") as fh:
+                text = re.sub(rb"\s+", b" ", fh.read())
+            for phrase in PHRASES:
+                self.assertFalse(phrase.encode("utf-8") in text, (name, phrase))
+
+    def test_the_help_of_propose_says_where_it_makes_a_store(self):
+        p = subprocess.run([LAUNCHER, "propose", "--help"], cwd=self.repo, env=self.env,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        text = " ".join(p.stdout.decode("utf-8").split())
+        self.assertIn("Where the checkout holds no spec store it makes one", text)
+        self.assertIn("a ledger folder beside it or not", text)
+        self.assertNotIn("refused: it starts by adopt", text)
