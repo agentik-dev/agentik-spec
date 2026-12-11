@@ -5,6 +5,7 @@ makes under its temp folder, with the user's git configuration switched off; no 
 this repository's own configuration or a requirements folder outside its temp folder.
 """
 
+import io
 import json
 import os
 import shutil
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "requirements")
@@ -359,6 +361,22 @@ class Row3Delta(Checkout):
         self.assertEqual(len(self.read(self.log).splitlines()), 2)
         self.assertEqual(sorted(os.listdir(self.keydir)), ["1.md", "2.md", "intake.jsonl"])
 
+    def test_a_temp_file_an_earlier_run_left_is_removed_before_the_copy(self):
+        self.taken(desk(1))
+        gone = subprocess.Popen(["/usr/bin/true"])
+        gone.wait()
+        stale = [".2.md.%d.0.tmp" % gone.pid, ".1.md.%d.7.tmp" % gone.pid]
+        kept = [".2.md.%d.0.tmp" % os.getpid(), ".notes.tmp", "2.md.1.0.tmp"]
+        for name in stale + kept:
+            self.write(os.path.join(self.keydir, name), b"left")
+        self.write(self.live, desk(2))
+        before = self.snapshot()
+        self.intake(desk(2), "--dry-run")
+        self.assertEqual(self.snapshot(), before)
+        self.taken(desk(2))
+        self.assertEqual(sorted(os.listdir(self.keydir)),
+                         sorted(["1.md", "2.md", "intake.jsonl"] + kept))
+
 
 class Row3Refusals(Checkout):
     """Each refusal's exit; the temp folder, the live file among it, as it was."""
@@ -600,7 +618,7 @@ class Row5StatusCheck(Checkout):
         self.write(os.path.join(req, "fresh.md"), file_of("fresh"))
         self.write(os.path.join(req, "taken.md"), file_of("taken", 3))
         self.write(os.path.join(req, "taken", "intake.jsonl"),
-                   line_of("taken", 1) + line_of("taken", 3) + "\n")
+                   line_of("taken", 1) + line_of("taken", 3))
         self.write(os.path.join(req, "draft.md"), file_of("draft", 1, "draft"))
         self.write(os.path.join(req, "broken.md"), file_of("broken").replace(b"format:", b"form:"))
         self.write(os.path.join(req, "named.md"), file_of("another"))
@@ -673,6 +691,79 @@ class Row5StatusCheck(Checkout):
                     self.assertFalse(json.loads(p.stdout)["ok"])
                 else:
                     self.assertEqual(p.stdout, b"")
+
+    def test_a_log_intake_would_refuse_is_unreadable_and_never_a_run_line(self):
+        logs = {"nonewline": line_of("nonewline", 1)[:-1],
+                "blanks": line_of("blanks", 1) + "\n",
+                "lone": "\n",
+                "crlfblank": line_of("crlfblank", 1) + "\r\n",
+                "notaline": line_of("notaline", 1) + '{"format":"other"}\n',
+                "empty": ""}
+        for key, log in logs.items():
+            self.write(os.path.join(self.req, key + ".md"), file_of(key, 2))
+            self.write(os.path.join(self.req, key, "intake.jsonl"), log)
+        p = self.run_tool("status", "--check")
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        self.assertEqual(p.stdout.decode(), "".join(line + "\n" for line in (
+            "spec: requirements/blanks.md: intake log unreadable",
+            "spec: requirements/crlfblank.md: intake log unreadable",
+            "spec: empty revision 2 is ready and not taken in (last none); run: agentik spec "
+            "intake requirements/empty.md",
+            "spec: requirements/lone.md: intake log unreadable",
+            "spec: requirements/nonewline.md: intake log unreadable",
+            "spec: requirements/notaline.md: intake log unreadable")))
+        for key in logs:
+            if key != "empty":
+                with self.subTest(key=key):
+                    p = self.run_tool("intake", "requirements/%s.md" % key, "--dry-run")
+                    self.assertEqual(p.returncode, 2, p.stdout)
+
+    def test_the_run_lines_path_is_quoted_where_it_is_not_plain(self):
+        for name in ("my desk", "it's", "a+b"):
+            with self.subTest(name=name):
+                top = self.checkout(name)
+                path = self.write(os.path.join(top, "requirements", "fresh.md"), file_of("fresh"))
+                os.makedirs(os.path.join(top, "docs"))
+                p = self.run_tool("status", "--check", cwd=os.path.join(top, "docs"))
+                quoted = "'" + path.replace("'", "'\"'\"'") + "'"
+                self.assertEqual(p.stdout.decode(), "spec: fresh revision 1 is ready and not "
+                                 "taken in (last none); run: agentik spec intake %s\n" % quoted)
+                got = json.loads(self.run_tool("status", "--check", "--json",
+                                               cwd=os.path.join(top, "docs")).stdout)
+                self.assertEqual(got["waiting"][0]["path"], path)
+
+    def test_a_front_matter_not_closed_inside_64_kb_is_unreadable(self):
+        big = self.write(os.path.join(self.req, "big.md"),
+                         file_of("big").split(b"\n---\n", 1)[0] + b"\n" + b"x: y\n" * 1048576)
+        self.assertGreater(os.path.getsize(big), 5000000)
+        p = self.run_tool("status", "--check")
+        self.assertEqual(p.stdout, b"spec: requirements/big.md: front matter unreadable\n")
+        module()
+        from spec import status
+        read = []
+
+        class Counted(io.FileIO):
+            def readinto(self, buf):
+                n = io.FileIO.readinto(self, buf)
+                read.append(n or 0)
+                return n
+
+            def readall(self):
+                data = io.FileIO.readall(self)
+                read.append(len(data))
+                return data
+
+        def counted_open(path, mode="r", *args, **kwargs):
+            self.assertEqual(mode, "rb")
+            return io.BufferedReader(Counted(path, "r"))
+
+        with mock.patch.object(status, "open", counted_open, create=True):
+            self.assertIsNone(status.read_front(big))
+            self.assertLessEqual(sum(read), 65536)
+            read[:] = []
+            self.assertEqual(status.read_front(self.write(self.live, desk(1))).value("key"),
+                             "loans")
+            self.assertLessEqual(sum(read), 65536)
 
     def test_it_starts_no_process_but_git(self):
         self.files()

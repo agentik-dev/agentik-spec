@@ -21,6 +21,8 @@ SCHEMA = "agentik.spec.intake/1"
 CLASSES = ("removed", "added", "reworded", "group changed", "held", "released", "unchanged")
 DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 DATE_VARIABLE = "AGENTIK_SPEC_DATE"
+# a temp file of `_temp`: `.<revision>.md.<pid>.<n>.tmp`
+TEMP = re.compile(r"^\.[0-9]+\.md\.([0-9]{1,10})\.[0-9]+\.tmp$")
 
 
 class Refusal(Exception):
@@ -220,11 +222,38 @@ def _temp(folder, name):
     raise OSError("no temp name is free in %s" % folder)
 
 
+def _alive(pid):
+    """Whether another process of this pid runs now; this process's own pid is a leftover of an
+    earlier one, since this run has made no temp file yet."""
+    if pid <= 0 or pid == os.getpid():
+        return False
+    try:
+        os.kill(pid, 0)
+    except (ProcessLookupError, OverflowError):
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def remove_left(folder):
+    """Remove the temp files of `_temp`'s pattern that an earlier run left in `folder`: a run
+    stopped before its rename. A temp file of a process that runs now is kept."""
+    for name in os.listdir(folder):
+        m = TEMP.match(name)
+        if m and not _alive(int(m.group(1))):
+            try:
+                os.unlink(os.path.join(folder, name))
+            except OSError:
+                pass
+
+
 def take_in(folder, copy, log, data, line):
-    """The copy written whole (a temp file renamed), then the line appended by one write: the
-    last write, and the only one that counts."""
+    """The temp files an earlier run left removed, the copy written whole (a temp file renamed),
+    then the line appended by one write: the last write, and the only one that counts."""
     if not os.path.isdir(folder):
         os.mkdir(folder)
+    remove_left(folder)
     fd, tmp = _temp(folder, os.path.basename(copy))
     try:
         try:

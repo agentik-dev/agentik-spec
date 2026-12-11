@@ -2,8 +2,8 @@
 an intake.
 
 For each `requirements/*.md` of the records holder found from the working folder, in name
-order, it reads the front matter up to its closing `---` and no further, with reqlint's
-front-matter reader, and the last line of `requirements/<key>/intake.jsonl`, with reqlint's log
+order, it reads the front matter up to its closing `---` and no further, at most 64 KB, with
+reqlint's front-matter reader, and the last line of `requirements/<key>/intake.jsonl`, with reqlint's log
 reader. It starts no process but the resolver's, writes nothing, and exits 0 whatever it finds,
 so it never fails a caller; only a usage error exits 2.
 """
@@ -11,6 +11,7 @@ so it never fails a caller; only a usage error exits 2.
 import json
 import os
 import re
+import shlex
 
 import reqlint
 
@@ -18,28 +19,39 @@ from .intake import Refusal, error_object, holder_of, is_live, shown_path
 
 SCHEMA = "agentik.spec.status-check/1"
 BLOCK = 65536
+# the most of a requirements file read for its front matter
+FRONT = 65536
 # a word is echoed back only where it is plain, as the command line's own refusals do
 PLAIN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+SAFE = re.compile(r"^[A-Za-z0-9/._-]+$")
 
 
 def read_front(path):
-    """The file's front matter as reqlint reads it, from its bytes up to the closing `---`;
-    None where it cannot be read, or where reading it gives any finding."""
-    chunks = []
+    """The file's front matter as reqlint reads it, from its bytes up to the closing `---`, of
+    which at most FRONT bytes are read; None where it cannot be read, where it is not closed
+    inside that bound, or where reading it gives any finding."""
     try:
         with open(path, "rb") as fh:
-            for n, raw in enumerate(fh):
-                chunks.append(raw)
-                line = (raw[:-1] if raw.endswith(b"\n") else raw).rstrip(b" \t")
-                if n == 0:
-                    if line != b"---":
-                        break
-                elif line == b"---":
-                    break
+            data = fh.read(FRONT)
     except OSError:
         return None
+    whole = len(data) < FRONT      # else a last line with no newline may be cut by the bound
+    at = end = n = 0
+    while end == 0:
+        nl = data.find(b"\n", at)
+        if nl < 0 and not whole:
+            return None
+        stop = len(data) if nl < 0 else nl + 1
+        line = data[at:stop].rstrip(b"\n").rstrip(b" \t")
+        if n == 0 and line != b"---":
+            return None
+        if n > 0 and line == b"---":
+            end = stop
+        elif nl < 0:
+            return None
+        at, n = stop, n + 1
     try:
-        text = b"".join(chunks).decode("utf-8")
+        text = data[:end].decode("utf-8")
     except UnicodeDecodeError:
         return None
     doc = reqlint.front(text)
@@ -47,7 +59,9 @@ def read_front(path):
 
 
 def last_line(path):
-    """The log's last non-empty line, read from its end; None for a log with no line."""
+    """The log's last line, read from its end, as intake reads a log for this: None for a log of
+    zero bytes, and a Usage where the log does not end in exactly one newline or its last line
+    is blank."""
     with open(path, "rb") as fh:
         fh.seek(0, os.SEEK_END)
         at, data = fh.tell(), b""
@@ -56,10 +70,25 @@ def last_line(path):
             at -= step
             fh.seek(at)
             data = fh.read(step) + data
-            if b"\n" in data.rstrip(b"\n"):
+            if b"\n" in data[:-1]:
                 break
-    body = data.rstrip(b"\n")
-    return body.rsplit(b"\n", 1)[-1] if body else None
+    if not data:
+        return None
+    if not data.endswith(b"\n"):
+        raise reqlint.Usage("the last line has no newline at its end", "bad_log")
+    line = data[:-1].rsplit(b"\n", 1)[-1]
+    if not line.strip():
+        raise reqlint.Usage("the last line is blank", "bad_log")
+    return line
+
+
+def for_shell(path):
+    """`path` quoted for a shell, in the form of the standard library's `shlex.quote`, where it
+    holds a character outside letters, digits and `/._-`; as it is where it holds none."""
+    if SAFE.match(path):
+        return path
+    quoted = shlex.quote(path)
+    return quoted if quoted != path else "'" + path + "'"
 
 
 def last_revision(log, key):
@@ -148,7 +177,7 @@ def main(argv, out, err):
     for key, revision, last, path in waiting:
         lines.append((path, "spec: %s revision %d is ready and not taken in (last %s); run: "
                       "agentik spec intake %s" % (key, revision, "none" if last is None else last,
-                                                  shown_path(path))))
+                                                  for_shell(shown_path(path)))))
     for path, what in unreadable:
         lines.append((path, "spec: %s: %s unreadable" % (shown_path(path), what)))
     lines.sort(key=lambda pair: pair[0])
