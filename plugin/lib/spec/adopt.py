@@ -170,10 +170,11 @@ class Move:
         self.view = speclog.live_view(self._front(export, top), self.state)
 
     def _check_log(self, log):
-        """{N: the source of ADR N's last log line that has one}, and `touched`, the ADRs a
-        log line of which adds or retires a statement, as one converted to no statement; a
-        Refusal for a line out of place, a ledger line of an ADR `adrs` lacks, and an ADR with
-        a record and no line."""
+        """{N: the source of ADR N's last log line, None where that line has none}, and
+        `touched`, the ADRs a log line of which adds or retires a statement, as one converted
+        to no statement; a Refusal for a line out of place, a ledger line of an ADR `adrs`
+        lacks, a line's source that is no string or holds a line break or a control character,
+        and an ADR with a record and no line."""
         last, logged, self.touched = {}, set(), set()
         for index, item in enumerate(log, 1):
             if item["line"] != index:
@@ -188,8 +189,14 @@ class Move:
                 raise _refuse("log line %d names ADR %d, which adrs lacks; nothing written"
                               % (index, number))
             logged.add(number)
-            if isinstance(event.get("source"), str):
-                last[number] = event["source"]
+            source = event.get("source")
+            if source is not None and not isinstance(source, str):
+                raise _refuse("log line %d: the key source is not a string or null; nothing "
+                              "written" % index)
+            if source is not None and speclog.CONTROL.search(source):
+                raise _refuse("log line %d: its source holds a line break or a control "
+                              "character; nothing written" % index)
+            last[number] = source
             if event["event"] != "reject" and (event.get("adds") or event.get("retires")):
                 self.touched.add(number)
         for number, item in sorted(self.adrs.items()):
@@ -210,7 +217,8 @@ class Move:
                         "event": speclog.ADOPT, "spec": number, "date": event["date"],
                         "digest": rec.digest(self.texts[number]),
                         "adds": event.get("adds", []), "retires": event.get("retires", []),
-                        "source": event["source"] if "source" in event else sources[number],
+                        "source": event["source"] if event.get("source") is not None
+                        else sources[number],
                         "as": kind})
             elif kind in speclog.MILESTONE_EVENTS:
                 moved = dict(event)

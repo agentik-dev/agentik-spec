@@ -240,6 +240,18 @@ class TheRefusals(Adopt):
         self.refused(["adopt", big], 2, "larger than 8 MB")
         self.refused(["adopt"], 2, "name the export FILE")
 
+    def test_a_log_lines_source_with_a_line_break_or_a_control_character(self):
+        for char in ("\n", "\r", "\u2028", "\u2029", "\x85", "\x7f", "\x00", "\t", "\x1f"):
+            with self.subTest(char=repr(char)):
+                data = imported_export(True)
+                data["log"][1]["event"]["source"] = "A%sB" % char
+                self.refused(["adopt", self.save(data)], 2, "adopt: log line 2: its source "
+                             "holds a line break or a control character; nothing written")
+        data = imported_export(True)
+        data["log"][3]["event"]["source"] = 7
+        self.refused(["adopt", self.save(data)], 2, "adopt: log line 4: the key source is not "
+                     "a string or null")
+
     def test_an_adr_with_a_record_and_no_log_line(self):
         data = load(NINE)
         data["log"] = data["log"][:-1]
@@ -380,6 +392,17 @@ class TheStore(Adopt):
         self.assertEqual(lines[-1]["log"], 3)
         self.assertIn("- retires 4.1 (unbuilt)", self.read("spec", "0005-decision-5.md"))
         self.assertIn("status: superseded", self.read("spec", "0001-decision-1.md"))
+        self.assertEqual(self.run_tool("render", "--check").returncode, 0)
+
+    def test_the_records_source_is_its_last_log_lines(self):
+        data = imported_export(True)
+        data["log"][1]["event"]["source"] = "the import's source"
+        del data["log"][3]["event"]["source"]
+        self.ok("adopt", self.save(data))
+        self.assertIn("\nsource: adopted\n", self.read("spec", "0002-decision-2.md"))
+        self.assertEqual([(e["spec"], e["as"], e["source"]) for e in self.log_lines()],
+                         [(2, "import", "the import's source"), (3, "import", "adopted"),
+                          (2, "convert", "adopted")])
         self.assertEqual(self.run_tool("render", "--check").returncode, 0)
 
     def test_the_tags_trace_reads(self):

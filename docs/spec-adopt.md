@@ -30,7 +30,8 @@ twice, every number of at most 9 digits, and every key of the schema present wit
 ADR number given twice, a title, area, source or statement text that holds a line break or a
 control character, a statement id that is not `N.K` of its own ADR, a log line of an ADR that
 `adrs` lacks, and an ADR with statements and no log line are each refused with the ADR's
-number.
+number. A log line's `source` is read as an ADR's: one that is no string or null, or that holds
+a line break or a control character, is refused with the log line's position.
 
 ## What it writes
 
