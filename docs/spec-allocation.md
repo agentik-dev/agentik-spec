@@ -124,6 +124,7 @@ written.
 | 2 | the key has no folder `requirements/<key>/` |
 | 2 | that folder, the intake log or the allocation log leads out of `requirements/` through a link |
 | 2 | the intake log or the allocation log cannot be read, or cannot be written |
+| 2 | the allocation log's last line is at a revision above the intake log's last revision, so a line written now would fall below it: the line names the key and both revisions |
 | 1 | no revision of the key is taken in |
 | 1 | an id is a goal, a non-goal or a group |
 | 1 | an id was removed, itself or by its group, at a revision taken in |

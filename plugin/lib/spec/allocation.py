@@ -377,6 +377,11 @@ def run_write(argv, env):
     history = intake.read_log(place.intake, key)
     lines = read_log(place.log, key)
     revision = history[-1]["revision"] if history else None
+    if revision is not None and lines and lines[-1]["revision"] > revision:
+        # a line at the intake's revision would fall below the log's last line
+        raise Refusal("%s: the allocation log's last line is at revision %d, above the intake "
+                      "log's last revision, %d; nothing written"
+                      % (key, lines[-1]["revision"], revision), "bad_log")
     gone = removed_at(history)
     refused = [(id_, refusal_of(id_, history, gone)) for id_ in ids]
     refused = [(id_, why) for id_, why in refused if why]

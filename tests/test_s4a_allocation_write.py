@@ -302,6 +302,24 @@ class Row2Places(Desk):
         self.assertIn(b"intake.jsonl: line 1 has no newline", p.stderr)
 
 
+    def test_a_log_whose_last_revision_is_above_the_intakes_is_never_written_below_it(self):
+        self.take(desk(1))
+        self.write(self.alog, self.line("R1.1", 2, {"statements": ["counter/3.1"]}))
+        argv = ("desk", "R1.2", "--to", "counter/3.1")
+        for extra in ((), ("--dry-run",), ("--json",), ("--dry-run", "--json")):
+            with self.subTest(extra=extra):
+                p = self.denied(2, *(argv + extra))
+                self.assertIn(b"allocation: desk: the allocation log's last line is at revision"
+                              b" 2, above the intake log's last revision, 1; nothing written",
+                              p.stderr)
+        self.take(desk(2))
+        self.ok(*argv)
+        self.take(THREE)
+        self.ok("desk", "R1.3", "--to", "counter/3.1")
+        self.assertEqual([(x["id"], x["revision"]) for x in self.lines()],
+                         [("R1.1", 2), ("R1.2", 2), ("R1.3", 3)])
+
+
 class Row2CutShort(Desk):
     def test_a_write_cut_short_leaves_the_logs_bytes(self):
         a = self.allocation
