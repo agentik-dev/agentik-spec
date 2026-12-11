@@ -9,9 +9,9 @@
     agentik-spec reject N --reason R [--repo DIR]
     agentik-spec statements --json [--all] [--repo DIR]
     agentik-spec render [--check] [--repo DIR]
-    agentik-spec trace [--milestone M | --lint [PATH]] [--results FILE ...] [--repo DIR]
+    agentik-spec trace [--milestone M | --lint [PATH]] [--results FILE...] [--repo DIR]
     agentik-spec milestone open M [--title T | --skeleton] [--repo DIR]
-    agentik-spec milestone accept M --source S (--results FILE ... | --no-results)
+    agentik-spec milestone accept M --source S (--results FILE... | --no-results)
                  [--manual WHO] [--repo DIR]
     agentik-spec log [N | N.K | --area A | --milestone M] [--repo DIR]
     agentik-spec describe --json
@@ -151,7 +151,7 @@ DETAIL = {
         "nothing; exit 1 with a problem.",
     ),
     "trace": (
-        "usage: agentik spec trace [--milestone M | --lint [PATH]] [--results FILE ...]",
+        "usage: agentik spec trace [--milestone M | --lint [PATH]] [--results FILE...]",
         "                          [--repo DIR]",
         "",
         "The store's statements beside the .feature tests that cite them, read from the",
@@ -160,7 +160,7 @@ DETAIL = {
         "removed statement with its reversing tests, and each stale test. --milestone M",
         "lists the tests tagged @milestone-M and the statements they cite; --lint checks",
         "the tags of PATH or the folders, one `path:line: sentence` each, exit 1 on a",
-        "problem. --results FILE ... reads the Cucumber JSON reports of one run (godog",
+        "problem. --results FILE... reads the Cucumber JSON reports of one run (godog",
         "--godog.format=cucumber, Cucumber.js --format json, pytest-bdd --cucumberjson):",
         "a statement reads proven when a citing test passed and none failed,",
         "contradicted when one failed, each failed test's place followed by failed; not",
@@ -170,8 +170,8 @@ DETAIL = {
     ),
     "milestone": (
         "usage: agentik spec milestone open M [--title T | --skeleton] [--repo DIR]",
-        "       agentik spec milestone accept M --source S (--results FILE ... |",
-        "                                 --no-results) [--manual WHO] [--repo DIR]",
+        "       agentik spec milestone accept M --source S (--results FILE... | --no-results) [--manual WHO]",
+        "                                 [--repo DIR]",
         "",
         "open: --title T appends M's open line to spec/log.jsonl, for an M above every",
         "milestone the log holds; then, and without --title, it prints what M owes since",

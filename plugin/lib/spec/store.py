@@ -39,6 +39,8 @@ LOCK_WAIT = 10.0
 LOCK_WAIT_VARIABLE = "AGENTIK_SPEC_LOCK_WAIT"
 DATE_VARIABLE = "AGENTIK_SPEC_DATE"
 GIT_TIMEOUT = 10
+# what `bounded_err` raises past its bound
+TimeoutExpired = subprocess.TimeoutExpired
 TEMP_PREFIX = ".spec-"
 KEEP_PREFIX = ".spec-kept-"
 SLUG_MAX = 40

@@ -293,7 +293,7 @@ def _git(argv, cwd):
         return store.bounded_err(["git"] + argv, GIT_TIMEOUT, cwd=cwd, env=env)
     except OSError:
         return None
-    except store.subprocess.TimeoutExpired:
+    except store.TimeoutExpired:
         raise Refusal("%s: git did not answer within %d s in %s; nothing written"
                       % (ACCEPT, GIT_TIMEOUT, display(cwd))) from None
 

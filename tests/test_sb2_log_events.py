@@ -1,4 +1,4 @@
-"""Packet sb2-proof, R4 and the library's additions: the log's two milestone events, read,
+"""Packet sb2-proof, and the library's additions: the log's two milestone events, read,
 written, folded and linted, `before`, and `store.display`, `store.of_view` and
 `store.bounded_err`. Each test writes in its own temp folder only."""
 
