@@ -100,7 +100,11 @@ class TheFixture(Checkout):
                               AGENTIK_SPEC_DATE=date)
             self.assertEqual((p.returncode, p.stderr), (0, b""), p.stdout)
         self.assertEqual(self.read(self.alog), data)
-        self.assertEqual(self.read(self.plog), records)
+        # the intake of revision 2 closes P1 and P2, each taken as its one id
+        closes = [b'{"as":"%s","closed":"taken","date":"2026-12-01",'
+                  b'"format":"agentik.spec-proposal/1","id":"%s","key":"loans","revision":2}\n'
+                  % (as_, id_) for id_, as_ in ((b"P1", b"R3.5"), (b"P2", b"R6.2"))]
+        self.assertEqual(self.read(self.plog), records + b"".join(closes))
         self.assertEqual(self.check(0, "loans", "--statements", LISTS[0], "--statements",
                                     LISTS[1]), SPARE + CLOSING)
 

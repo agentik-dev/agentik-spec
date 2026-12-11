@@ -12,8 +12,7 @@ UTF-8 as itself, one newline.
 one record in one write, or nothing, holding an exclusive `flock` on the log from the read that
 numbers the record to the end of the append, so two calls at once never give one id. The
 allocation line that names a proposal is the allocation writer's (`--proposal P<n>`), so each
-log has one writer. Nothing in this release writes a close: the intake writes it, from the
-release after this one.
+log has one writer. A close is the intake's: `write_closes` appends it, under the same lock.
 """
 
 import collections
@@ -427,6 +426,45 @@ def _write_record(path, key, revision, make):
             raise _unwritten(path, exc)
         done = True
         return number, data
+    finally:
+        if made and not done:
+            try:
+                if os.fstat(fd).st_size == 0:
+                    os.unlink(path)
+            except OSError:
+                pass
+        os.close(fd)
+
+
+def write_closes(path, key, owed):
+    """Under the log's lock, as `raise` holds it: the log read again, the closes `owed(lines)`
+    gives appended by one write and synced; the close objects written, in that order. A close
+    is never written below the log's last revision: its revision is raised to that line's,
+    which only a log written before the intake wrote closes needs. A refusal or a failure writes
+    nothing, and a log this call made is removed again while it is empty."""
+    try:
+        fd, made = _held(path)
+    except OSError as exc:
+        raise _unwritten(path, exc)
+    done = False
+    try:
+        lines = _read_fd(fd, path, key)
+        floor = lines[-1]["revision"] if lines else 1
+        closes = []
+        for close in owed(lines):
+            close = dict(close)
+            floor = close["revision"] = max(close["revision"], floor)
+            closes.append(close)
+        if closes:
+            data = b"".join(close_bytes(key, c["id"], c["revision"], c["date"], c["closed"],
+                                        c.get("as"), c.get("text")) for c in closes)
+            try:
+                allocation.append_to(fd, data)
+            except OSError as exc:
+                raise _unwritten(path, exc)
+        done = True
+        return [json.loads(close_bytes(key, c["id"], c["revision"], c["date"], c["closed"],
+                                       c.get("as"), c.get("text"))) for c in closes]
     finally:
         if made and not done:
             try:
