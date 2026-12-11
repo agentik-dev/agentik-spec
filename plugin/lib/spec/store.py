@@ -888,7 +888,7 @@ def accepted_texts(store, batch, source, date):
         events.append(speclog.record("accept", rec.parse(moved), moved, date, source))
     for name, data, parsed in speclog._files(store.spec):
         number = getattr(parsed, "number", None)
-        if number in batch.before.logged and parsed.status == "accepted" and \
+        if number in batch.before.logged and parsed.status in ("accepted", "imported") and \
                 state.status(number) == "superseded":
             texts.append((os.path.join(store.spec, name),
                           rec.with_status(data.decode("utf-8"), "superseded")))

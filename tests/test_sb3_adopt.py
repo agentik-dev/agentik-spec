@@ -177,6 +177,19 @@ class TheAcceptance(Adopt):
         self.assertEqual(then.live["2.0"][0], WHOLE)
         self.assertEqual(then.status(2), "imported")
 
+    def test_accept_after_adopt_supersedes_an_imported_record(self):
+        for how in ("rewords", "replaces"):
+            with self.subTest(how=how):
+                self.repo = self.checkout(how)
+                self.ok("adopt", self.save(imported_export(False)))
+                number, _rel = self.propose("Two limits", "Queue", "- 4.1 `spoold` MUST queue "
+                                            "at most ten jobs. (%s 2.0)\n" % how)
+                self.ok("accept", str(number), "--source", "the maintainer")
+                p = self.run_tool("render", "--check")
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertIn("\nstatus: superseded\n", self.read("spec", "0002-decision-2.md"))
+                self.assertIn("\nstatus: imported\n", self.read("spec", "0003-decision-3.md"))
+
     def test_line_6_describe_lists_adopt(self):
         answer = json.loads(self.ok("describe", "--json"))
         self.assertIn("adopt", [v["name"] for v in answer["verbs"]])
