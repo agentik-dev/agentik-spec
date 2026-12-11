@@ -3,6 +3,7 @@
     agentik-spec --help | --version | version | help [VERB]
     agentik-spec lint <file> [--history <log>] [--json]
     agentik-spec intake <file> [--dry-run] [--json]
+    agentik-spec status --check [--json]
     agentik-spec describe --json
     agentik-spec doctor [--json]
     agentik-spec install-cli [--prefix P] [--force]
@@ -11,8 +12,8 @@ Every byte a person reads leaves through `agentik_term`. An unknown verb or opti
 one line on stderr and nothing on stdout; `--json` never changes an exit code. `describe`
 imports nothing that starts a process and writes nothing (GUIDE section 11.1). `lint` runs
 `reqlint.main`, the module beside this package, in this process, and its stdout, stderr and exit
-code are reqlint's; `intake` writes through reqlint's `write` as well, so the bytes of these
-verbs do not leave through `agentik_term`.
+code are reqlint's; `intake` and `status` write through reqlint's `write` as well, so the bytes
+of these verbs do not leave through `agentik_term`.
 """
 
 import os
@@ -32,6 +33,7 @@ PLAIN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 VERBS = (
     ("lint", "Check a requirements file's form."),
     ("intake", "Take a ready revision of a requirements file in."),
+    ("status", "Show the revisions that wait for an intake."),
     ("doctor", "Check the tool and what it needs."),
     ("describe", "Print what the suite reads of the tool."),
     ("install-cli", "Place the tool's command on PATH."),
@@ -69,6 +71,16 @@ DETAIL = {
         "line. --dry-run runs every check and writes nothing; --json prints one",
         "agentik.spec.intake/1 object. Exit 1: the lint refused, a draft, or a revision not",
         "above the last; exit 2: usage, or a file outside its place.",
+    ),
+    "status": (
+        "usage: agentik spec status --check [--json]",
+        "",
+        "Prints one line for each requirements file of the records holder whose ready",
+        "revision is above the last one its intake log holds, with the intake command to",
+        "run, and one line for a file whose front matter or log cannot be read. It reads",
+        "each file's front matter and its log's last line alone, writes nothing and exits",
+        "0 whatever it finds; --json prints one agentik.spec.status-check/1 object. Without",
+        "--check it exits 2.",
     ),
     "doctor": (
         "usage: agentik spec doctor [--json]",
@@ -181,6 +193,12 @@ def cmd_intake(t, rest):
     return intake.main(rest, out=t.out.raw, err=t.err.raw)
 
 
+def cmd_status(t, rest):
+    from . import status
+    t.flush()
+    return status.main(rest, out=t.out.raw, err=t.err.raw)
+
+
 def cmd_install_cli(t, rest):
     prefix, force, words = None, False, list(rest)
     while words:
@@ -200,7 +218,8 @@ def cmd_install_cli(t, rest):
     return agentik_install.install_cli(prefix, force=force, takes_force=True)
 
 
-COMMANDS = {"lint": cmd_lint, "intake": cmd_intake, "doctor": cmd_doctor, "describe": cmd_describe,
+COMMANDS = {"lint": cmd_lint, "intake": cmd_intake, "status": cmd_status,
+            "doctor": cmd_doctor, "describe": cmd_describe,
             "install-cli": cmd_install_cli}
 
 

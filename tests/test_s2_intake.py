@@ -476,5 +476,133 @@ class HolderOutside(Checkout):
         self.assertFalse(os.path.exists(self.keydir))
 
 
+def file_of(key, revision=1, status="ready"):
+    return desk(1).replace(b"key: loans", b"key: " + key.encode()).replace(
+        b"revision: 1", b"revision: %d" % revision).replace(b"status: ready",
+                                                             b"status: " + status.encode())
+
+
+def line_of(key, revision):
+    return ('{"format":"agentik.spec-intake/1","key":"%s","revision":%d,"ids":{},"groups":{},'
+            '"removed":[]}\n' % (key, revision))
+
+
+AUDIT = """import os, sys
+sys.path.insert(0, sys.argv[1])
+started = []
+def hook(event, args):
+    if event == "subprocess.Popen":
+        started.append(os.path.basename(os.fsdecode(args[0])))
+sys.addaudithook(hook)
+from spec.cli import main
+code = main(["status", "--check"])
+sys.stderr.write(" ".join(started))
+raise SystemExit(code)
+"""
+
+
+class Row5StatusCheck(Checkout):
+    def files(self):
+        req = self.req
+        self.write(os.path.join(req, "loans.md"), file_of("loans", 2))
+        self.write(os.path.join(req, "loans", "intake.jsonl"), line_of("loans", 1))
+        self.write(os.path.join(req, "fresh.md"), file_of("fresh"))
+        self.write(os.path.join(req, "taken.md"), file_of("taken", 3))
+        self.write(os.path.join(req, "taken", "intake.jsonl"),
+                   line_of("taken", 1) + line_of("taken", 3) + "\n")
+        self.write(os.path.join(req, "draft.md"), file_of("draft", 1, "draft"))
+        self.write(os.path.join(req, "broken.md"), file_of("broken").replace(b"format:", b"form:"))
+        self.write(os.path.join(req, "named.md"), file_of("another"))
+        self.write(os.path.join(req, "badlog.md"), file_of("badlog", 2))
+        self.write(os.path.join(req, "badlog", "intake.jsonl"), line_of("badlog", 1) + "{\n")
+        self.write(os.path.join(req, "notes.txt"), b"not a requirements file")
+        os.makedirs(os.path.join(req, "folder.md"))
+        outside = self.write(os.path.join(self.tmp, "elsewhere", "linked.md"), file_of("linked"))
+        os.symlink(outside, os.path.join(req, "linked.md"))
+
+    def test_one_line_for_a_ready_revision_above_the_last_and_none_for_the_others(self):
+        self.files()
+        before = self.snapshot()
+        p = self.run_tool("status", "--check")
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        self.assertEqual(p.stdout.decode(), "".join(line + "\n" for line in (
+            "spec: requirements/badlog.md: intake log unreadable",
+            "spec: requirements/broken.md: front matter unreadable",
+            "spec: fresh revision 1 is ready and not taken in (last none); run: agentik spec "
+            "intake requirements/fresh.md",
+            "spec: loans revision 2 is ready and not taken in (last 1); run: agentik spec "
+            "intake requirements/loans.md",
+            "spec: requirements/named.md: front matter unreadable")))
+        got = json.loads(self.run_tool("status", "--check", "--json").stdout)
+        self.assertEqual(got, {
+            "schema": "agentik.spec.status-check/1", "ok": True, "tool": "spec",
+            "waiting": [{"key": "fresh", "revision": 1, "last": None,
+                         "path": os.path.join(self.req, "fresh.md")},
+                        {"key": "loans", "revision": 2, "last": 1,
+                         "path": os.path.join(self.req, "loans.md")}],
+            "unreadable": [os.path.join(self.req, n) for n in ("badlog.md", "broken.md",
+                                                               "named.md")]})
+        self.assertEqual(self.snapshot(), before)
+
+    def test_fifty_files_inside_1_s(self):
+        for n in range(50):
+            key = "k%02d" % n
+            self.write(os.path.join(self.req, key + ".md"), file_of(key, 2))
+            if n % 2:
+                self.write(os.path.join(self.req, key, "intake.jsonl"),
+                           line_of(key, 1) + line_of(key, 2))
+        self.run_tool("status", "--check")
+        start = time.monotonic()
+        p = self.run_tool("status", "--check")
+        took = time.monotonic() - start
+        self.assertEqual((p.returncode, len(p.stdout.splitlines())), (0, 25))
+        self.assertLess(took, 1.0)
+
+    def test_no_holder_and_no_folder_print_nothing_and_exit_0(self):
+        loose = os.path.join(self.tmp, "loose")
+        os.makedirs(os.path.join(loose, "requirements"))
+        self.write(os.path.join(loose, "requirements", "fresh.md"), file_of("fresh"))
+        for cwd in (loose, self.repo):
+            with self.subTest(cwd=cwd):
+                p = self.run_tool("status", "--check", cwd=cwd)
+                self.assertEqual((p.returncode, p.stdout, p.stderr), (0, b"", b""))
+                got = json.loads(self.run_tool("status", "--check", "--json", cwd=cwd).stdout)
+                self.assertEqual((got["waiting"], got["unreadable"]), ([], []))
+
+    def test_status_without_check_exits_2_naming_check(self):
+        for argv in (["status"], ["status", "--json"], ["status", "--check", "--nosuch"],
+                     ["status", "--check", "--check"]):
+            with self.subTest(argv=argv):
+                p = self.run_tool(*argv)
+                self.assertEqual(p.returncode, 2)
+                self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
+                if "--check" not in argv:
+                    self.assertIn(b"--check", p.stderr)
+                if "--json" in argv:
+                    self.assertFalse(json.loads(p.stdout)["ok"])
+                else:
+                    self.assertEqual(p.stdout, b"")
+
+    def test_it_starts_no_process_but_git(self):
+        self.files()
+        p = subprocess.run([sys.executable, "-B", "-c", AUDIT, os.path.join(ROOT, "plugin", "lib")],
+                           cwd=self.repo, env=self.env, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(len(p.stdout.splitlines()), 5)
+        started = p.stderr.decode().split()
+        self.assertTrue(started)
+        self.assertEqual(set(started), {"git"})
+
+
+class HolderOutsideStatus(HolderOutside):
+    def test_status_from_the_checkout_reads_the_holders_folder(self):
+        self.write(self.live, file_of("loans", 1))
+        self.write(self.hq_live, file_of("loans", 1))
+        p = self.run_tool("status", "--check")
+        self.assertEqual(p.stdout.decode(), "spec: loans revision 1 is ready and not taken in "
+                         "(last none); run: agentik spec intake %s\n" % self.hq_live)
+
+
 if __name__ == "__main__":
     unittest.main()
