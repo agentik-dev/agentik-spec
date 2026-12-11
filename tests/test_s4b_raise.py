@@ -365,3 +365,17 @@ class AtOnce(Raise):
         self.assertIn(b"cannot append to the proposals log", err.buffer.getvalue())
         self.assertFalse(os.path.lexists(self.plog))
         self.assertEqual(self.snapshot(), before)
+
+
+class Numbered(Raise):
+    def test_the_id_comes_from_the_records_and_not_the_lines(self):
+        self.take(desk(1))
+        for _ in range(2):
+            self.raised("--kind", "remark", "--from", "a", "--reason", "b")
+        with open(self.plog, "ab") as fh:
+            fh.write(self.p.close_bytes("desk", "P2", 1, DATE, "declined", text="No."))
+        self.assertEqual(self.raised("--kind", "remark", "--from", "a", "--reason", "b"),
+                         "raise: desk revision 1: P3 appended to "
+                         "requirements/desk/proposals.jsonl\n")
+        self.assertEqual([(x["id"], "kind" in x) for x in self.records()],
+                         [("P1", True), ("P2", True), ("P2", False), ("P3", True)])
