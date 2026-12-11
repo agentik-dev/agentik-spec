@@ -15,10 +15,12 @@ Line 1 is `---`. Then one `key: value` line for each of these five keys, each on
 | `format` | `requirements/1` |
 | `key` | the area's short name: a lower-case letter, then lower-case letters, digits and `-`, 32 characters at most |
 | `title` | the area's title, not empty |
-| `revision` | a whole number of 1 or more, with no sign and no leading zero |
+| `revision` | a whole number from 1 to 999999999, with no sign and no leading zero |
 | `status` | `draft` or `ready` |
 
 The lint does not refuse a draft; it checks form. Only blank lines stand between the front matter and the first section, and between one part of the file and the next.
+
+The file is UTF-8 with lines ending in a newline. The lint drops the spaces and tabs at the end of each line before it reads the line, so `Priority: must` and `---` read the same with a space after them. A carriage return at a line's end (a file with CRLF line ends) and a byte-order mark at the file's start are refused: line 1 is then not `---`, the finding says which of the two it holds, and the lint stops there, as it does for an empty file.
 
 ## The sections
 
@@ -62,29 +64,34 @@ In this order:
 2. the line `Priority: must`, `Priority: should` or `Priority: could`, the first line under the heading;
 3. at most one story line, `As <role>, I want <aim>, so that <benefit>.`;
 4. one or more sentences, `- R<n>.<k>: <sentence>`, each of this group;
-5. zero or more examples: a line `Example for <id>: <title>`, where the id is the group's or one of its sentences, then indented steps opening `Given`, `When` and `Then`, in that order, each once or more. A step opening `And` or `But` continues the step before it. A blank line ends the example.
+5. zero or more examples: a line `Example for <id>: <title>`, where the id is the group's or one of its sentences, then indented steps opening `Given`, `When` and `Then`, in that order, each once or more. A step opening `And` or `But` continues the step before it. A blank line ends the example; a blank line between two of its steps is refused.
 
 Any other line in a group is refused: prose that is no story line, a sentence after an example, or an item of another section's form.
 
 ## How the lint reads a sentence
 
-A sentence is one EARS sentence. The lint reads its text in five steps, so a writer can predict the verdict:
+A sentence is one EARS sentence. The lint reads its text as its digest reads it (see [Digests](#digests)): each run of white space, a tab or a no-break space among them, is one space, and the ends are trimmed. So two texts of one digest always get one verdict. Then it reads the text in five steps, so a writer can predict the verdict:
 
-1. It ends with one full stop and holds the word `shall` exactly once, in lower case. A `Shall` counts toward the one.
-2. The text before ` shall ` is split at each comma followed by a space. The last piece is the subject: `the <subject>`, or `then the <subject>` after an `If` clause. The subject holds no comma. The text after `shall` is the response, free text, not empty.
-3. Each earlier piece that opens with the word `where`, `while`, `when` or `if`, in any letter case, starts a clause; a piece that opens with another word continues the clause before it. The first piece always starts a clause, so a sentence whose first word is none of the four is refused.
+1. It ends with one full stop and holds the word `shall` exactly once, in lower case. A `Shall` counts toward the one. An item holds one sentence: a full stop followed by a space anywhere before the last one is refused, while a full stop inside a number or a version, as in `1.5` or `v2.1`, is fine.
+2. The text before ` shall ` is split at each comma followed by a space. The last piece is the subject: `the <subject>`, or `then the <subject>` after an `If` clause. The subject holds no comma. The text after `shall` is the response, free text, not empty. A piece, a clause's text after its word, or the response that begins or ends with a comma or a space is refused, so a doubled comma is.
+3. A sentence whose text before ` shall ` is the subject alone has no clause. Otherwise each earlier piece that opens with the word `where`, `while`, `when` or `if`, in any letter case, starts a clause, and a piece that opens with another word continues the clause before it. The first earlier piece must open with one of the four words. A clause with no text after its word is refused.
 4. The clauses come in this order: at most one `Where`, then any number of `While`, then at most one `When` or one `If`, never both. An `If` clause takes `then` before the subject, and no other clause does.
-5. The sentence opens with a capital; a later clause's word, `then` and the subject's `the` are in lower case. With no clause, the sentence opens `The`.
+5. The first clause word is written `Where`, `While`, `When` or `If`, exactly; a later clause's word, `then` and the subject's `the` are in lower case. With no clause, the sentence opens `The`.
 
 | step | passes | refused | as |
 |---|---|---|---|
 | 1 | `The queue shall keep one log a day.` | `The queue shall keep one log a day and shall rotate it.` | `shall` |
 | 1 | `The queue shall keep one log a day.` | `The queue shall keep one log a day` | `pattern` |
+| 1 | `The queue shall keep v2.1 of the log for 1.5 days.` | `The queue shall keep one log a day. It rotates at midnight.` | `pattern` |
 | 2 | `If the disk is full, then the queue shall stop new checks.` | `When the disk is full, it shall stop new checks.` | `pattern` |
 | 2 | `If the disk is full, then the queue shall stop new checks.` | `If the disk is full, the queue shall stop new checks.` | `pattern` |
+| 2 | `When a check ends, the queue shall start the clean-up job.` | `When a check ends,, the queue shall start the clean-up job.` | `pattern` |
 | 3 | `When a check ends, fails or is cancelled, the queue shall start the clean-up job.` | `Every night, the queue shall start the clean-up job.` | `pattern` |
+| 3 | `The queue shall keep one log a day.` | `When , the queue shall start the clean-up job.` | `pattern` |
 | 4 | `While a check runs, when the disk passes 80 percent full, the queue shall start the clean-up job.` | `When the disk passes 80 percent full, while a check runs, the queue shall start the clean-up job.` | `clause-order` |
+| 4 | `While a check runs, when the disk passes 80 percent full, the queue shall start the clean-up job.` | `When the disk passes 80 percent full,  while a check runs, the queue shall start the clean-up job.` | `clause-order` |
 | 5 | `Where a repository keeps no worktrees, the queue shall skip it.` | `Where a repository keeps no worktrees, The queue shall skip it.` | `pattern` |
+| 5 | `When a check ends, the queue shall start the clean-up job.` | `WHEN a check ends, the queue shall start the clean-up job.` | `pattern` |
 
 A comma inside a clause is fine, as step 3's passing sentence shows, unless the piece after it opens with one of the four words.
 
@@ -107,7 +114,7 @@ The lint reads goals, non-goals, sentences and qualities for these, as whole wor
 |---|---|
 | `format` | `agentik.spec-intake/1` |
 | `key` | the file's key |
-| `revision` | the revision's number |
+| `revision` | the revision's number, a whole number from 1 to 999999999 |
 | `date` | the day it was taken in, `YYYY-MM-DD` |
 | `ids` | each goal, non-goal, sentence and quality id to its digest |
 | `groups` | each group id to its digest |
@@ -115,7 +122,7 @@ The lint reads goals, non-goals, sentences and qualities for these, as whole wor
 | `removed` | the ids with a `## Removed` line at that revision |
 | `answered` | each proposal id to its answer, as written after `- P<n>: ` |
 
-The lint reads `key`, `ids`, `groups` and `removed` of every line, and refuses an id of `ids` or `groups` that is neither in the file nor on a removed line (its own or its group's), an id of `removed` whose removed line is gone, and an id of `removed` that the file defines again. So a reworded sentence, a raised priority, a text restored to an earlier wording or a sentence's text moved to a new id all pass; a renumbered group does not. An empty log passes. A log that cannot be read, a line that is no object of that format, or a line of another key stops the lint with exit 2. [examples/queue.intake.jsonl](examples/queue.intake.jsonl) is revision 1's line of the example file.
+The lint reads `key`, `revision`, `ids`, `groups` and `removed` of every line, and refuses an id of `ids` or `groups` that is neither in the file nor on a removed line (its own or its group's), an id of `removed` whose removed line is gone, and an id of `removed` that the file defines again. So a reworded sentence, a raised priority, a text restored to an earlier wording or a sentence's text moved to a new id all pass; a renumbered group does not. An empty log passes. A log that cannot be read, a blank line inside it, a line that is no object of that format, a line with no `revision` from 1 to 999999999, or a line of another key stops the lint with exit 2, and the message names the line; the newline that ends the last line is no blank line. A line's key is compared with the file's only where the file's key has the right form, so a file with a bad key shows its `key` finding. A `history-missing` or `history-removed-line` finding is placed on the line of `## Removed`, or on the file's last line where it has no such section; a `history-reused` finding is placed on the line that defines the id again. [examples/queue.intake.jsonl](examples/queue.intake.jsonl) is revision 1's line of the example file.
 
 ## Digests
 
@@ -126,7 +133,7 @@ The lint reads `key`, `ids`, `groups` and `removed` of every line, and refuses a
 
 ## Output and exit codes
 
-The plain output is one line a finding, in line order, then one closing line, on stdout, with no colour on any terminal:
+The plain output is one line a finding, in line order, then one closing line, on stdout, in UTF-8 whatever the locale and with no colour on any terminal. In a finding's text and in its file's path, which is never cut, a control or format character (Unicode categories Cc and Cf) is shown as `?`:
 
 ```
 refused/clause-order.md:29: clause-order: the clauses are not in the order Where, While, When or If
@@ -135,13 +142,13 @@ reqlint: refused/clause-order.md: 1 refused, 0 warned
 
 A warning reads `<file>:<line>: warning: <rule>: <message>`. A file that passes closes with `reqlint: <file>: ok, revision <n>, <status>, <count> sentences`, and `, <w> warned` where there are warnings. The lint reports every finding it can in one run: a bad sentence does not hide the next. Where the front matter cannot be read at all (line 1 is not `---`, or no closing `---`), it stops there.
 
-`--json` prints one object and a newline, schema `agentik.reqlint/1`: `schema`, `ok` (true: the lint ran), `tool` (`spec`), `file`, `key`, `title`, `revision`, `status`, `refused`, `warned`, `findings` (each with `line`, `level` of `refused` or `warning`, `rule`, `id` or null, and `message`), and, where nothing is refused, `ids`, `groups`, `questions`, `removed` and `answered` as a log line holds them.
+`--json` prints one object and a newline, schema `agentik.reqlint/1`: `schema`, `ok` (true: the lint ran), `tool` (`spec`, the tool that owns this format; a program reading the object of a carried copy reads `schema`), `file`, `key`, `title`, `revision`, `status`, `refused`, `warned`, `findings` (each with `line`, `level` of `refused` or `warning`, `rule`, `id` or null, and `message`), and, where nothing is refused, `ids`, `groups`, `questions`, `removed` and `answered` as a log line holds them.
 
 | exit | meaning |
 |---|---|
 | 0 | nothing refused; warnings pass |
 | 1 | one or more findings refused |
-| 2 | usage: a bad argument, or a file or log that cannot be read, or a file that is not UTF-8. One line on stderr; with `--json`, also `{"schema": "agentik.reqlint/1", "ok": false, "tool": "spec", "error": {"code": ..., "message": ..., "remedy": null}}` on stdout |
+| 2 | usage: a bad argument, or a file or log that cannot be read, or a file that is not UTF-8. One line on stderr; with `--json`, also `{"schema": "agentik.reqlint/1", "ok": false, "tool": "spec", "error": {"code": ..., "message": ..., "remedy": null}}` on stdout, where `code` is `usage` for a bad argument, `bad_file` for a file or log that cannot be opened or is not UTF-8, and `bad_log` for a log whose text cannot be read as intake lines |
 
 ## Every rule
 
@@ -149,11 +156,11 @@ A rule's name is the name a finding carries.
 
 | rule | level | meaning |
 |---|---|---|
-| `front-matter` | refused | line 1 is not `---`; no closing `---`; a line that is not `key: value`; a key outside the five; a key missing or given twice |
+| `front-matter` | refused | line 1 is not `---` (an empty file, a carriage return at its end, a byte-order mark before it); no closing `---`; a line that is not `key: value`; a key outside the five; a key missing or given twice |
 | `format` | refused | the format is not `requirements/1` |
 | `key` | refused | the key is not a lower-case letter then lower-case letters, digits and `-`, 32 at most |
 | `title` | refused | the title is empty |
-| `revision` | refused | the revision is not a whole number of 1 or more without a sign or a leading zero |
+| `revision` | refused | the revision is not a whole number from 1 to 999999999 without a sign or a leading zero |
 | `status` | refused | the status is neither `draft` nor `ready` |
 | `section-unknown` | refused | a `## ` heading of another name; a `# ` heading; a `### ` heading outside `Requirements` |
 | `section-order` | refused | a section out of order or given twice |
@@ -166,9 +173,9 @@ A rule's name is the name a finding carries.
 | `story` | refused | a second story line; a line opening `As ` that is not the story's form |
 | `group-empty` | refused | a group with no sentence |
 | `group-line` | refused | another line in a group: prose, a sentence after an example, an item of another section's form |
-| `example` | refused | an example names an id that is neither its group's nor one of its sentences; its steps are out of order or one of the three is missing |
+| `example` | refused | an example names an id that is neither its group's nor one of its sentences; its steps are out of order, one of the three is missing, or a blank line stands between two of them |
 | `shall` | refused | a sentence with no `shall`, or more than one |
-| `pattern` | refused | a sentence fails step 1's full stop, step 2, step 3's first word or step 5 |
+| `pattern` | refused | a sentence fails step 1's full stops, step 2, step 3's first word or empty clause, or step 5 |
 | `clause-order` | refused | a sentence fails step 4's order |
 | `quality` | refused | a quality without its four parts in order, one empty, or no closing full stop |
 | `term` | refused | a term in another form, with an empty definition, or given twice (letter case ignored) |
