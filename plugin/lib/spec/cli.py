@@ -9,6 +9,11 @@
     agentik-spec reject N --reason R [--repo DIR]
     agentik-spec statements --json [--all] [--repo DIR]
     agentik-spec render [--check] [--repo DIR]
+    agentik-spec trace [--milestone M | --lint [PATH]] [--results FILE ...] [--repo DIR]
+    agentik-spec milestone open M [--title T | --skeleton] [--repo DIR]
+    agentik-spec milestone accept M --source S (--results FILE ... | --no-results)
+                 [--manual WHO] [--repo DIR]
+    agentik-spec log [N | N.K | --area A | --milestone M] [--repo DIR]
     agentik-spec describe --json
     agentik-spec doctor [--json]
     agentik-spec install-cli [--prefix P] [--force]
@@ -19,7 +24,8 @@ imports nothing that starts a process and writes nothing (GUIDE section 11.1). `
 `reqlint.main`, the module beside this package, in this process, and its stdout, stderr and exit
 code are reqlint's; `intake`, `status` and the spec store's five verbs (module `store`) write
 through reqlint's `write` as well, so the bytes of these verbs do not leave through
-`agentik_term`.
+`agentik_term`. `trace`, `milestone` and `log` (module `proof`) write through reqlint's
+`write` too.
 """
 
 import os
@@ -45,6 +51,9 @@ VERBS = (
     ("reject", "Reject a draft spec record, its number kept."),
     ("statements", "Print the statements in force as JSON."),
     ("render", "Write SPEC.md from the spec store, or check the store."),
+    ("trace", "Show which tests cite each statement in force."),
+    ("milestone", "Open a milestone, or accept it on its tests' results."),
+    ("log", "Print the spec store's events, oldest first."),
     ("doctor", "Check the tool and what it needs."),
     ("describe", "Print what the suite reads of the tool."),
     ("install-cli", "Place the tool's command on PATH."),
@@ -54,8 +63,9 @@ NAMES = tuple(name for name, _ in VERBS)
 EXITS = (
     "exit codes:",
     "  0  done (warnings pass)",
-    "  1  lint: a finding refused; intake, accept, reject: refused; render --check: a",
-    "     problem; doctor: a check failed",
+    "  1  lint: a finding refused; intake, accept, reject, milestone accept: refused;",
+    "     render --check: a problem; trace --lint: a refused file or tag; log",
+    "     --milestone: a milestone accepted twice; doctor: a check failed",
     "  2  usage: an unknown verb or option; no checkout or no spec store; the wrong",
     "     checkout or branch; a held lock; a store the lint refuses before a write",
     "  3  a check that could not be read, and none failed",
@@ -139,6 +149,53 @@ DETAIL = {
         "Writes SPEC.md from the spec store under the lock, after the lint, or says it is",
         "current. --check runs the lint whole, prints one line a problem and writes",
         "nothing; exit 1 with a problem.",
+    ),
+    "trace": (
+        "usage: agentik spec trace [--milestone M | --lint [PATH]] [--results FILE ...]",
+        "                          [--repo DIR]",
+        "",
+        "The store's statements beside the .feature tests that cite them, read from the",
+        "folders of SPEC.md's front-matter key features (default features/): each",
+        "statement in force as cited, pending or uncited with the tests' lines, each",
+        "removed statement with its reversing tests, and each stale test. --milestone M",
+        "lists the tests tagged @milestone-M and the statements they cite; --lint checks",
+        "the tags of PATH or the folders, one `path:line: sentence` each, exit 1 on a",
+        "problem. --results FILE ... reads the Cucumber JSON reports of one run (godog",
+        "--godog.format=cucumber, Cucumber.js --format json, pytest-bdd --cucumberjson):",
+        "a statement reads proven when a citing test passed and none failed,",
+        "contradicted when one failed, each failed test's place followed by failed; not",
+        "with --lint. The keys tag-adr, tag-reverses, tag-milestone, tag-pending and",
+        "tag-manual rename the tags spec, reverses-spec, milestone, pending and manual.",
+        "It runs no test and writes nothing.",
+    ),
+    "milestone": (
+        "usage: agentik spec milestone open M [--title T | --skeleton] [--repo DIR]",
+        "       agentik spec milestone accept M --source S (--results FILE ... |",
+        "                                 --no-results) [--manual WHO] [--repo DIR]",
+        "",
+        "open: --title T appends M's open line to spec/log.jsonl, for an M above every",
+        "milestone the log holds; then, and without --title, it prints what M owes since",
+        "the last acceptance: each statement added and each removed by replaces or",
+        "retires, as trace prints them, and each stale test. --skeleton prints a feature",
+        "tagged @milestone-M with one tagged Rule a statement added and a reversal owed.",
+        "accept: reads every folder of the features key and the reports of one run, and",
+        "appends M's accept line: the date, S, each folder's commit, one digest over the",
+        ".feature files read, the log's length and the statements proven. It refuses,",
+        "printing every reason, while a test of M did not pass, a test is stale, a",
+        "removal owes a reversing test that passed, or a .feature file read is modified",
+        "or untracked; exit 1. --manual WHO counts each @manual test that did not fail as",
+        "passed; --no-results accepts on a person's word. Each write runs in the main",
+        "working tree on the store's branch, under the lock, after the lint.",
+    ),
+    "log": (
+        "usage: agentik spec log [N | N.K | --area A | --milestone M] [--repo DIR]",
+        "",
+        "The store's events from spec/log.jsonl, oldest first, one line each: all, those",
+        "naming spec record N or a statement of it, statement N.K's adding and removing",
+        "events each with its record's context, or the records of area A; a milestone's",
+        "lines print in the first form alone. --milestone M prints M's lines and, once M",
+        "is accepted, each statement in force at its acceptance as proven or in force.",
+        "It writes nothing.",
     ),
     "doctor": (
         "usage: agentik spec doctor [--json]",
@@ -285,10 +342,19 @@ def cmd_store(verb):
     return run
 
 
+def cmd_proof(verb):
+    def run(t, rest):
+        from . import proof
+        t.flush()
+        return proof.main(verb, rest, out=t.out.raw, err=t.err.raw)
+    return run
+
+
 COMMANDS = {"lint": cmd_lint, "intake": cmd_intake, "status": cmd_status,
             "propose": cmd_store("propose"), "accept": cmd_store("accept"),
             "reject": cmd_store("reject"), "statements": cmd_store("statements"),
-            "render": cmd_store("render"),
+            "render": cmd_store("render"), "trace": cmd_proof("trace"),
+            "milestone": cmd_proof("milestone"), "log": cmd_proof("log"),
             "doctor": cmd_doctor, "describe": cmd_describe,
             "install-cli": cmd_install_cli}
 

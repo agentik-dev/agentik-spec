@@ -487,8 +487,9 @@ class TheInvariants(Temp):
         log = self.read("spec", "log.jsonl")
         self.write("spec/log.jsonl", log + "\n")
         self.check("log.jsonl:3: a blank line, which readers skip; delete it")
-        self.write("spec/log.jsonl", log + '{"event":"milestone-open","spec":9}\n')
-        self.check("log.jsonl:3: the event 'milestone-open' is not one of accept, reject")
+        self.write("spec/log.jsonl", log + '{"event":"import","spec":9}\n')
+        self.check("log.jsonl:3: the event 'import' is not one of accept, reject, "
+                   "milestone-open, milestone-accept")
 
 
 class TheLogsReader(Temp):
@@ -806,7 +807,8 @@ class TheSurface(Temp):
         answer = json.loads(self.ok("describe", "--json"))
         self.assertEqual([v["name"] for v in answer["verbs"]],
                          ["lint", "intake", "status", "propose", "accept", "reject",
-                          "statements", "render", "doctor", "describe", "install-cli"])
+                          "statements", "render", "trace", "milestone", "log", "doctor",
+                          "describe", "install-cli"])
         self.assertFalse(any(v["top"] for v in answer["verbs"]))
         for verb in ("propose", "accept", "reject", "statements", "render"):
             with self.subTest(verb=verb):
