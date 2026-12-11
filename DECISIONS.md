@@ -7,6 +7,12 @@ format: 2
 
 ## In force
 
+### Format
+
+#### ADR 1: The requirements file is the product side's, and its lint is one file
+
+The requirements file belongs to the product side: no verb of this tool writes a live requirements file. The format's checker, `reqlint`, is one file that imports the standard library alone and runs when it is copied out of this repository with nothing beside it. `agentik spec lint` runs that same file and gives the output and the exit code that `reqlint` gives for the same input.
+
 ### Store
 
 #### ADR 2: Behaviour statements are held in a spec store in the repository they describe
