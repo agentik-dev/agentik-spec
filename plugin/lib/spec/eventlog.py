@@ -1,10 +1,10 @@
 """`log`: the spec store's events from `spec/log.jsonl`, oldest first, one line each.
 
 `log` prints every event, a milestone's lines among them; `log N` the events naming spec
-record N or a statement of it; `log N.K` statement N.K's adding and removing events, each
-with its record's context; `log --area A` the events of the records of area A; `log
---milestone M` M's lines and, once M is accepted, each statement in force at its acceptance
-as proven or in force. It writes nothing and starts no process.
+record N or a statement of it; `log N.K` statement N.K's adding and removing events; `log
+--area A` the events of the records of area A; `log --milestone M` M's lines and, once M is
+accepted, each statement in force at its acceptance as proven or in force. It writes nothing
+and starts no process.
 
     cmd_log(args, path, out, err) -> exit code
 """
@@ -107,8 +107,7 @@ def _no_record(folder, number):
 
 def cmd_log(args, path, out, err):
     """The log's events, oldest first; those naming spec record N or a statement of it;
-    statement N.K's adding and removing events, each with its record's context; an area's
-    records. The milestone lines print in the first form alone. `--milestone M`, M's lines
+    statement N.K's adding and removing events; an area's records. The milestone lines print in the first form alone. `--milestone M`, M's lines
     and, once M is accepted, each statement in force then, proven or in force."""
     folder = os.path.join(os.path.dirname(os.path.abspath(path)), FOLDER)
     state = state_of(of_view(path), "log")

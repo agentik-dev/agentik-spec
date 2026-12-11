@@ -192,10 +192,9 @@ DETAIL = {
         "",
         "The store's events from spec/log.jsonl, oldest first, one line each: all, those",
         "naming spec record N or a statement of it, statement N.K's adding and removing",
-        "events each with its record's context, or the records of area A; a milestone's",
-        "lines print in the first form alone. --milestone M prints M's lines and, once M",
-        "is accepted, each statement in force at its acceptance as proven or in force.",
-        "It writes nothing.",
+        "events, or the records of area A; a milestone's lines print in the first form",
+        "alone. --milestone M prints M's lines and, once M is accepted, each statement in",
+        "force at its acceptance as proven or in force. It writes nothing.",
     ),
     "doctor": (
         "usage: agentik spec doctor [--json]",
