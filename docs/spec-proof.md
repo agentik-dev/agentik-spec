@@ -32,6 +32,10 @@ reversing tests or `no reversing test`; each stale test prints `stale: path:line
 `milestone` and `log` take each flag by its whole name: an abbreviation such as `--res` is a
 usage error, one line, exit 2.
 
+The lines these verbs print are the ledger tool's, with one change of words: where a sentence
+of it names the ledger, the ledger's folder or an ADR as what holds a statement, this tool's
+names the store, the store's top or a spec record.
+
 The report is the file godog (`--godog.format=cucumber`), Cucumber.js (`--format json`) and
 pytest-bdd (`--cucumberjson`) write, at most 50 MB; a file that is no such report is refused,
 exit 2.
