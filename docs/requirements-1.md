@@ -124,6 +124,8 @@ The lint reads goals, non-goals, sentences and qualities for these, as whole wor
 
 The lint reads `key`, `revision`, `ids`, `groups` and `removed` of every line, and refuses an id of `ids` or `groups` that is neither in the file nor on a removed line (its own or its group's), an id of `removed` whose removed line is gone, and an id of `removed` that the file defines again. So a reworded sentence, a raised priority, a text restored to an earlier wording or a sentence's text moved to a new id all pass; a renumbered group does not. An empty log passes. A log that cannot be read, a blank line inside it, a line that is no object of that format, a line with no `revision` from 1 to 999999999, or a line of another key stops the lint with exit 2, and the message names the line; the newline that ends the last line is no blank line. A line's key is compared with the file's only where the file's key has the right form, so a file with a bad key shows its `key` finding. A `history-missing` or `history-removed-line` finding is placed on the line of `## Removed`, or on the file's last line where it has no such section; a `history-reused` finding is placed on the line that defines the id again. A log's bytes are given under [The log line](#the-log-line). [examples/queue.intake.jsonl](examples/queue.intake.jsonl) is revision 1's line of the example file.
 
+`reqlint.py <file> --proposals <log>`, alone or beside `--history`, also reads the key's proposals log, format `agentik.spec-proposal/1` (see [spec-proposals.md](spec-proposals.md)), and checks each line of `## Answered` against it and against the history input (see [Every rule](#every-rule)). Of each line it reads `format`, `key` and `id`; of a record, `revision`, `against` and `proposed`; of a close, `closed`, `as` and `text`. A line that holds `closed` is a close, any other a record. A log that cannot be read stops the lint with exit 2, and the message names the line, where a line is not UTF-8, is blank, is not JSON, is no object of that format, is of another key (compared as for the intake log), has no id of the form `P<n>`, is a close with a word not of `taken`, `answered`, `declined` and `removed` or with an `as` or `text` that is no text, or is a record whose `revision` is no whole number above 0, whose `against` is no list of ids or whose `proposed` is neither text nor null. The tool's own reader of the log, which its writers use, refuses more. An answer is compared as an intake line holds it, the text after `- P<n>: `. With no proposals log the lint checks an answer line's form alone, and every output is as it was before this input.
+
 ## Digests
 
 `--json` prints a digest for each id and each group of a file that passes; the intake writes them in the log and compares them with the log's last line (see [The delta](#the-delta)). The lint compares none of them.
@@ -148,7 +150,7 @@ A warning reads `<file>:<line>: warning: <rule>: <message>`. A file that passes 
 |---|---|
 | 0 | nothing refused; warnings pass |
 | 1 | one or more findings refused |
-| 2 | usage: a bad argument, or a file or log that cannot be read, or a file that is not UTF-8. One line on stderr; with `--json`, also `{"schema": "agentik.reqlint/1", "ok": false, "tool": "spec", "error": {"code": ..., "message": ..., "remedy": null}}` on stdout, where `code` is `usage` for a bad argument, `bad_file` for a file or log that cannot be opened or is not UTF-8, and `bad_log` for a log whose text cannot be read as intake lines |
+| 2 | usage: a bad argument, or a file or log that cannot be read, or a file that is not UTF-8. One line on stderr; with `--json`, also `{"schema": "agentik.reqlint/1", "ok": false, "tool": "spec", "error": {"code": ..., "message": ..., "remedy": null}}` on stdout, where `code` is `usage` for a bad argument, `bad_file` for a file or log that cannot be opened or a requirements file or intake log that is not UTF-8, and `bad_log` for a log whose text cannot be read as intake lines or as proposals lines |
 
 ## Every rule
 
@@ -181,7 +183,7 @@ A rule's name is the name a finding carries.
 | `term` | refused | a term in another form, with an empty definition, or given twice (letter case ignored) |
 | `question` | refused | a question in another form, with no id in its brackets, or a `?<n>` given twice |
 | `question-id` | refused | a question names an id that the file does not define, a removed id among them |
-| `answered` | refused | an answer in another form, with an empty text or reason, a `P<n>` given twice, or `taken as` an id the file does not define as a sentence |
+| `answered` | refused | an answer in another form, with an empty text or reason, a `P<n>` given twice, or `taken as` an id the file does not define as a sentence; given a proposals log, an answer the log does not allow (below) |
 | `removed` | refused | a removed line in another form, with an empty reason, an id given twice, or a `?` or `P` id |
 | `removed-present` | refused | a removed id that the file also defines |
 | `phrase` | refused | `and/or`, `etc`, `TBD`, `as appropriate` or `if possible` |
@@ -192,15 +194,32 @@ A rule's name is the name a finding carries.
 | `history-removed-line` | refused | an id the log lists as removed whose removed line is gone |
 | `history-reused` | refused | an id the log lists as removed, or a sentence of such a group, defined in the file again |
 
+Given a proposals log, `answered` also refuses an answer line, one finding a line, placed on the line and naming the proposal; a line the rule refused already for `taken as` an id the file does not define gets no second one:
+
+| the line | refused when | the finding says |
+|---|---|---|
+| any | the log holds no line of the proposal | `` P9 is not in the proposals log `` |
+| any | the log holds the proposal closed `removed` | `` P4 is closed `removed`: no answer line is given for it `` |
+| any | the log holds it closed, and the line does not give the close's answer: the same word, `as` and `text` | `` P2 is closed `answered` with another answer: give its answer or drop the line `` |
+| any | the first line of the history input above the revision of its record that answers it gives another answer; a line at or below that revision is no answer to it | `` P2 is answered at revision 2 by `<answer>`: give that answer or drop the line `` |
+| `taken` | the proposal has no proposed sentence | `` P4 has no proposed sentence to take: write `answered` `` |
+| `taken` | it names no id | `` P3 names no id to take its sentence: write `taken as <sentence>` for a new sentence, or `answered` `` |
+| `taken` | it names an id the file does not define | `` P1 names R1.2, which the file does not define: write `answered` `` |
+| `taken` | an id it names has a digest that is not the proposed sentence's | `` R1.2's text is not the proposed sentence of P1: write `answered` `` |
+| `taken as S` | the proposal names an id | `` P1 names R1.2, so it is not `taken as` a new sentence: write `taken` or `answered` `` |
+| `taken as S` | a line of the history input holds S | `` P3 is taken as R1.1, which revision 1 holds: `taken as` names a new sentence `` |
+
+A line that gives the same answer as the close, or as the first line of the history input that answers the proposal, passes with no other check, so it may stay in the file after the proposal closes. `taken` of a proposal that names one id is the same answer as a close `taken` `as` that id. `answered` and `declined` of an open proposal pass.
+
 ## Carrying reqlint.py
 
 A product-side repository may run the lint without this tool. Copy `plugin/lib/reqlint.py` of a release into the repository, and the line of `plugin/lib/reqlint.sha256` beside it, with the path in the line changed to where the copy stands. `shasum -a 256 -c reqlint.sha256` then proves the copy is the release's file, byte for byte; a check can run it before the lint. To move to a later release, copy both files again.
 
-`reqlint.py --version` prints `reqlint requirements/1`: the format the copy reads, not a release number. Two copies are told apart by their sums. The copy imports nothing but the standard library, writes nothing, and runs as `/usr/bin/python3 reqlint.py <file> [--history <log>] [--json]`.
+`reqlint.py --version` prints `reqlint requirements/1`: the format the copy reads, not a release number. Two copies are told apart by their sums. The copy imports nothing but the standard library, writes nothing, and runs as `/usr/bin/python3 reqlint.py <file> [--history <log>] [--proposals <log>] [--json]`.
 
 ## The intake
 
-`agentik spec intake <file> [--dry-run] [--json]` takes a revision a person marked ready into the repository: it freezes the file as a copy, appends one line to the file's intake log, and prints the delta against the last revision taken in. It runs no model, no git command but the one that finds the records holder, and commits nothing: the caller commits what it wrote.
+`agentik spec intake <file> [--dry-run] [--json]` takes a revision a person marked ready into the repository: it freezes the file as a copy, appends one line to the file's intake log, closes each proposal of the key's proposals log that an intake line answers, and prints the delta against the last revision taken in. It runs no model, no git command but the one that finds the records holder, and commits nothing: the caller commits what it wrote.
 
 ### The folder
 
@@ -212,11 +231,12 @@ requirements/
   loans/1.md             the frozen copy of revision 1, the live file's bytes
   loans/2.md             the frozen copy of revision 2
   loans/intake.jsonl     the intake log, one line a revision taken in, the oldest first
+  loans/proposals.jsonl  the proposals log, where the key has one (see spec-proposals.md)
 ```
 
 ### What the intake refuses
 
-The checks run in this order, and a refused run writes nothing.
+The checks run in this order, and a refused run writes nothing but the closes the intake log owes (see [The closes](#the-closes)).
 
 | exit | refused when |
 |---|---|
@@ -225,17 +245,23 @@ The checks run in this order, and a refused run writes nothing.
 | 2 | the file cannot be read or is not UTF-8 |
 | 2 | the front matter names no `key`, or one not of lower-case letters, digits and `-`: the place step refuses it, so the lint's finding on `key` is never shown |
 | 2 | the file is not `requirements/<key>.md` of that records holder, `<key>` the front matter's: the same file, under that name as the folder lists it, byte for byte, so a name in another case or a hard link under another name is refused; the message names the path expected |
-| 2 | the live file, the folder `requirements/<key>/` or the log leads out of the requirements folder through a link, or the frozen copy's path is a link |
+| 2 | the live file, the folder `requirements/<key>/`, the log or the proposals log leads out of the requirements folder through a link, or the frozen copy's path is a link |
 | 2 | the log cannot be read as the lint reads a log, or its last line has no newline |
-| 1 | the lint, run with the log as its history, refuses the file; its findings are printed as the lint prints them |
+| 2 | the proposals log, where it is present, cannot be read or the store's reader refuses it (a link to no file and a folder among them); the message names the path and the line |
+| 2 | the closes the intake log owes cannot be appended: `<key>: the closes of P<n> ... that the intake log owes are not written, and nothing is taken in: <why>` |
+| 1 | the lint, run with the log as its history and the proposals log, where present, as its proposals input, refuses the file; its findings are printed as the lint prints them |
 | 1 | the status is `draft` |
 | 1 | the revision is not above the revision of the log's last line |
 
-A refusal of exit 1 for a draft or a revision prints one line, `intake: <file>: <reason>`. A refusal of exit 2 prints one line on stderr; with `--json`, also the error object on stdout, as the lint's.
+A refusal of exit 1 for a draft or a revision prints one line, `intake: <file>: <reason>`, after a `closed:` line for each close it wrote first. A refusal of exit 2 prints one line on stderr; with `--json`, also the error object on stdout, as the lint's.
 
 ### What the intake writes
 
-Where nothing is refused, the intake makes the folder `requirements/<key>/` where it is absent, writes the live file's bytes, the same bytes the lint read, as `requirements/<key>/<revision>.md` (a temp file in that folder, then renamed), then appends one line to `requirements/<key>/intake.jsonl` in one write. The line is the last write and the only one that counts: a run stopped after the copy and before the line leaves a copy with no line, and the next run writes the copy again and then the line. Before it writes the copy, it removes the temp files that an earlier run stopped before its rename left in that folder. The live file is only read. No path of the intake leaves the requirements folder: it reads and writes there alone, and a link that would lead it out is refused, as the table says. `--dry-run` runs every check and prints the delta, and writes nothing.
+Where nothing is refused, the intake makes the folder `requirements/<key>/` where it is absent, writes the live file's bytes, the same bytes the lint read, as `requirements/<key>/<revision>.md` (a temp file in that folder, then renamed), then appends one line to `requirements/<key>/intake.jsonl` in one write. The line is the last write and the only one that counts: a run stopped after the copy and before the line leaves a copy with no line, and the next run writes the copy again and then the line. Before it writes the copy, it removes the temp files that an earlier run stopped before its rename left in that folder. The live file is only read. No path of the intake leaves the requirements folder: it reads and writes there alone, and a link that would lead it out is refused, as the table says. `--dry-run` runs every check and prints the delta and the closes, and writes nothing.
+
+### The closes
+
+Where the key has a proposals log, the intake reads it by the store's reader (see [spec-proposals.md](spec-proposals.md#reading-the-log)) and gives it to the lint. After its own log line it appends to that log, in one write, the closes the intake log owes, in the proposals' order: each open proposal that the `answered` of an intake line names takes the answer of the earliest such line above the record's revision, with that line's revision and date; else each open proposal with ids, every one of them removed, closes `removed` at the revision of the line that removed the last of them. `taken as S` writes `as` S; `taken` writes `as` where the proposal names one id; `answered` and `declined` write `text`. The closes are read from the intake log alone, so the log line stays the write that counts: every run that is no `--dry-run`, one it then refuses included, first writes the closes the intake log owes, after the log's reads and before the lint, so the same command run again writes them with no new revision, and the next revision's intake writes them too. The append holds the proposals log's exclusive `flock` and reads the log again under it, so no close is written twice. Where the append after the log line fails, the exit is 2 and one line on stderr says that the revision is taken in, names the closes not written and why, and names the command to run again, `agentik spec intake <file>`, which writes them. A key with no proposals log is read and written as before, and its output holds no close.
 
 ### The log line
 
@@ -257,7 +283,7 @@ The delta reads each id against the log; a digest only tells a reworded id from 
 
 An id reads `removed` at one revision alone: the ids already removed are those of every earlier log line's `removed`, with each sentence an earlier line's `ids` holds of a group among them, so a later `## Removed` line for a sentence of a removed group has no class, and a sentence removed by its own line is not printed again when its group is removed. A group's own id has a class only when it is removed. At a first intake every id the file defines is `added`. A sentence that a question names and that is also reworded reads `reworded`; the `held` list of `--json` names every id a question holds now, whatever its class.
 
-The plain output is one line for each class that has ids, in the order of the table, `<class>: <id> <id> ...`, then one closing line, `intake: <key> revision <n> taken in (last <m>): <copy>`, with `none` for no last revision and `would be taken in` under `--dry-run`. `<copy>` is relative to the working folder where it lies under it. A passing intake shows none of the lint's warnings, in plain output or in `--json`; `agentik spec lint` shows them. `--json` prints one object, schema `agentik.spec.intake/1`: `schema`, `ok`, `tool`, then `key`, `revision`, `previous` (the last revision, or null), `written` (false under `--dry-run`), `copy` and `log` (absolute paths), `delta` (each of the seven classes to its ids, an empty list where it has none), `held` and `answered`. A refusal of exit 1 prints the same object with `written` false, `delta`, `held` and `answered` null, and `refused` (`lint`, `draft` or `revision`), and, for `lint`, the lint's `findings`; where the revision cannot be read, `revision` and `copy` are null too.
+The plain output is one line for each class that has ids, in the order of the table, `<class>: <id> <id> ...`, then one line a close written, `closed: <id> <word>`, then one closing line, `intake: <key> revision <n> taken in (last <m>): <copy>`, with `none` for no last revision and `would be taken in` under `--dry-run`. `<copy>` is relative to the working folder where it lies under it. A passing intake shows none of the lint's warnings, in plain output or in `--json`; `agentik spec lint` shows them. `--json` prints one object, schema `agentik.spec.intake/1`: `schema`, `ok`, `tool`, then `key`, `revision`, `previous` (the last revision, or null), `written` (false under `--dry-run`), `copy` and `log` (absolute paths), `delta` (each of the seven classes to its ids, an empty list where it has none), `held` and `answered`, and, where the key has a proposals log, `closed`: each close written, or under `--dry-run` each it would write, as the log's object. A refusal of exit 1 prints the same object with `written` false, `delta`, `held` and `answered` null, and `refused` (`lint`, `draft` or `revision`), and, for `lint`, the lint's `findings`, and `closed` as above; in plain output the `closed:` lines come before the refusal's lines; where the revision cannot be read, `revision` and `copy` are null too.
 
 ### A worked example of three revisions
 

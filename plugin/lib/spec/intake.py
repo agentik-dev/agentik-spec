@@ -8,6 +8,12 @@ the live file, `requirements/<key>/<revision>.md` a frozen copy and
 log's reading and every digest are reqlint's: this module reads no requirements text itself.
 It runs no git command but the resolver's, writes no live file and commits nothing; the caller
 commits what it wrote. Its bytes leave through reqlint's `write`, as `lint`'s do.
+
+Where the key has a proposals log, `requirements/<key>/proposals.jsonl`, the intake reads it by
+the store's reader, gives it to the lint, and closes each open proposal an intake line answers,
+or whose ids are all removed: the closes are derived from the intake log alone and appended
+after its own line, so a run cut between the two writes loses nothing, and every later run
+first writes the closes the log owes.
 """
 
 import datetime
@@ -136,6 +142,55 @@ def read_log(path, key):
         if exc.code == "bad_log":
             raise Refusal("%s: %s" % (reqlint.shown(path, None), exc.message), exc.code)
         raise Refusal(exc.message, exc.code)
+
+
+def _removed_by(history, record):
+    """The intake line above the record's revision at which the last of the record's ids is
+    removed, by its own `## Removed` line or its group's, or None: a record with no id, or with
+    an id not removed, is not."""
+    last = None
+    for id_ in record["against"]:
+        group = reqlint.group_of(id_) if reqlint.kind_of(id_) == "sentence" else None
+        at = next((line for line in history if line["revision"] > record["revision"]
+                   and (id_ in line["removed"] or (group and group in line["removed"]))), None)
+        if at is None:
+            return None
+        if last is None or at["revision"] > last["revision"]:
+            last = at
+    return last
+
+
+def owed_closes(history, lines):
+    """The closes the intake log owes the proposals log's `lines`, in the proposals' order,
+    each an object of `id`, `revision`, `date`, `closed` and `as` or `text` where it holds one:
+    an open proposal that an intake line answers takes the answer of the earliest such line,
+    with its revision and date; else an open proposal whose ids are all removed closes
+    `removed` at the revision of the line that removed the last of them."""
+    records, closed = [], set()
+    for line in lines:
+        if "closed" in line:
+            closed.add(line["id"])
+        else:
+            records.append(line)
+    found = []
+    for record in records:
+        if record["id"] in closed:
+            continue
+        answered = reqlint.answered_by(history, record)
+        if answered is not None:
+            at, (word, as_, text) = answered
+        else:
+            at, word, as_, text = _removed_by(history, record), "removed", None, None
+            if at is None:
+                continue
+        close = {"id": record["id"], "revision": at["revision"], "date": at["date"],
+                 "closed": word}
+        if as_ is not None:
+            close["as"] = as_
+        if text is not None:
+            close["text"] = text
+        found.append(close)
+    return found
 
 
 def _named(id_, named):
@@ -305,6 +360,28 @@ def _answer(key, revision, previous, written, copy, log, cut, held, answered):
             "delta": cut, "held": held, "answered": answered}
 
 
+def _closes(plog, key, history, lines, dry):
+    """The closes the intake log `history` owes, written under the log's lock unless `dry`,
+    or as they would be written: the close objects."""
+    from . import proposals
+    if dry:
+        dates = {line["revision"]: line["date"] for line in history}
+        floor, found = lines[-1]["revision"] if lines else 1, []
+        for c in owed_closes(history, lines):
+            date = c["date"] if c["revision"] >= floor else dates.get(floor, c["date"])
+            floor = max(c["revision"], floor)
+            found.append(json.loads(proposals.close_bytes(key, c["id"], floor, date,
+                                                          c["closed"], c.get("as"),
+                                                          c.get("text"))))
+        return found
+    return proposals.write_closes(plog, key, lambda now: owed_closes(history, now),
+                                  {line["revision"]: line["date"] for line in history})
+
+
+def _said(closes):
+    return "".join("closed: %s %s\n" % (c["id"], c["closed"]) for c in closes)
+
+
 def run(argv, env):
     """(exit, stdout text); raises Refusal for exit 2."""
     path, dry, as_json = parse_args(argv)
@@ -325,7 +402,9 @@ def run(argv, env):
                       % (reqlint.shown(path, None), key, reqlint.shown(live, None)), "bad_place")
     keydir = os.path.join(folder, key)
     log = os.path.join(keydir, "intake.jsonl")
-    for what, where in (("the folder", keydir), ("the intake log", log)):
+    plog = os.path.join(keydir, "proposals.jsonl")
+    for what, where in (("the folder", keydir), ("the intake log", log),
+                        ("the proposals log", plog)):
         if not within(folder, where):
             raise Refusal("%s: %s %s leads out of %s through a link"
                           % (reqlint.shown(path, None), what, reqlint.shown(where, None),
@@ -338,7 +417,19 @@ def run(argv, env):
                       % (reqlint.shown(path, None), reqlint.shown(copy, None)), "bad_place")
     history = read_log(log, key)
     previous = history[-1]["revision"] if history else None
-    findings = reqlint.lint(doc, history)
+    lines = closes = None
+    if os.path.lexists(plog):
+        from . import proposals
+        lines = proposals.read_log(plog, key)
+        owed = owed_closes(history, lines)
+        try:
+            closes = _closes(plog, key, history, lines, dry) if owed else []
+        except Refusal as exc:
+            raise Refusal("%s: the closes of %s that the intake log owes are not written, and "
+                          "nothing is taken in: %s" % (key, " ".join(c["id"] for c in owed),
+                                                       exc.message), exc.code)
+        lines = lines + closes
+    findings = reqlint.lint(doc, history, lines)
     refused = None
     if any(f["level"] == "refused" for f in findings):
         refused = "lint"
@@ -352,35 +443,52 @@ def run(argv, env):
             obj["refused"] = refused
             if refused == "lint":
                 obj["findings"] = findings
+            if closes is not None:
+                obj["closed"] = closes
             return 1, json.dumps(obj, ensure_ascii=True) + "\n"
+        said = _said(closes or [])
         if refused == "lint":
-            return 1, reqlint.report(path, doc, findings, False)
+            return 1, said + reqlint.report(path, doc, findings, False)
         reason = ("the status is draft; the intake takes a ready revision" if refused == "draft"
                   else "revision %d is not above the last taken in, %d" % (revision, previous))
-        return 1, "intake: %s: %s\n" % (reqlint.shown(path, None), reason)
+        return 1, said + "intake: %s: %s\n" % (reqlint.shown(path, None), reason)
     parts = reqlint.digests(doc)
     order, classes, held = delta(parts, history)
+    line = log_line(doc, parts, date)
     if not dry:
         try:
-            take_in(keydir, copy, log, data, log_line(doc, parts, date))
+            take_in(keydir, copy, log, data, line)
         except OSError as exc:
             raise Refusal("%s: cannot write the frozen copy or the log line (%s)"
                           % (reqlint.shown(keydir, None), exc.strerror or str(exc)),
                           "write_failed")
+    if lines is not None:
+        now = history + [json.loads(line.decode("utf-8"))]
+        owed = owed_closes(now, lines)
+        try:
+            closes = closes + (_closes(plog, key, now, lines, dry) if owed else [])
+        except Refusal as exc:
+            raise Refusal("%s revision %d is taken in, and the closes of %s are not written: "
+                          "%s; run `agentik spec intake %s` again to write them"
+                          % (key, revision, " ".join(c["id"] for c in owed), exc.message,
+                             reqlint.shown(path, None)), exc.code)
     if as_json:
         cut = dict((kind, [i for i in order if classes[i] == kind]) for kind in CLASSES)
         obj = _answer(key, revision, previous, not dry, copy, log, cut, held,
                       parts["answered"])
+        if closes is not None:
+            obj["closed"] = closes
         return 0, json.dumps(obj, ensure_ascii=True) + "\n"
-    lines = []
+    out = []
     for kind in CLASSES:
         ids = [i for i in order if classes[i] == kind]
         if ids:
-            lines.append("%s: %s" % (kind, " ".join(ids)))
-    lines.append("intake: %s revision %d %s (last %s): %s"
-                 % (key, revision, "would be taken in" if dry else "taken in",
-                    "none" if previous is None else previous, shown_path(copy)))
-    return 0, "\n".join(lines) + "\n"
+            out.append("%s: %s" % (kind, " ".join(ids)))
+    out.extend("closed: %s %s" % (c["id"], c["closed"]) for c in closes or [])
+    out.append("intake: %s revision %d %s (last %s): %s"
+               % (key, revision, "would be taken in" if dry else "taken in",
+                  "none" if previous is None else previous, shown_path(copy)))
+    return 0, "\n".join(out) + "\n"
 
 
 def error_object(schema, exc):

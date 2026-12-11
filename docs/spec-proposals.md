@@ -32,7 +32,8 @@ never used twice.
 
 A **close** ends a proposal. It adds `closed`, one of `taken`, `answered`, `declined` or
 `removed`, and may add `as` (a sentence's id, with `taken`) or `text` (with `answered` and
-`declined`). The intake writes closes from the next release; nothing in this one writes a close.
+`declined`). The intake writes each close, as [How a proposal closes](#how-a-proposal-closes)
+says; no other verb writes one.
 
 | answer line in the requirements file | close |
 |---|---|
@@ -74,7 +75,8 @@ when a line is:
   (`line <n> closes P4, which no record of the log raised`) or one already closed
   (`line <n> closes P1, closed at line <m>`).
 
-The writers of both logs, and `allocation --check`, refuse a log the reader refuses with exit 2.
+The writers of both logs, the intake, and `allocation --check`, refuse a log the reader refuses
+with exit 2.
 
 ## The verb
 
@@ -172,9 +174,66 @@ $ agentik spec allocation --check queue
 allocation: queue revision 1: 0 allocated, 0 by choices alone, 2 deferred, 1 to a proposal, 1 held, 0 owed
 ```
 
+## How a proposal closes
+
+The product side answers a proposal by a line of `## Answered` in a new revision of the file. The
+lint, given this log with `--proposals`, refuses a line the log does not allow (see
+[Every rule](requirements-1.md#every-rule)); the intake gives it this log. After its own log
+line, the intake appends the closes, in the proposals' order, in one write:
+
+- each open proposal that the `answered` of an intake line names takes the answer of the
+  earliest such line above the record's revision, with that line's revision and date: `taken`
+  writes `as` where the line names a sentence, or where the proposal names one id; `answered`
+  and `declined` write `text`;
+- else each open proposal with ids, every one of them removed by its own `## Removed` line or
+  its group's, closes `removed` at the revision of the line that removed the last of them.
+
+The closes are read from the intake log alone, so the intake line stays the write that counts.
+A run that stopped between the two writes loses nothing: every later run of `intake` on the key
+that is no `--dry-run`, one it then refuses included, first writes the closes the intake log
+owes, so the same command run again writes them with no new revision, and so does the next
+revision's intake. The append holds the log's exclusive `flock` and reads the log again under it,
+as `raise` does, so a `raise` at the same moment loses no line and no close is written twice. A
+close is never written below the log's last line: its revision is raised to that line's, which
+only a log written before the intake wrote closes needs, and a close written late is recorded
+at the log's last revision with the date of that revision's intake line.
+
+A line dropped from the file before any intake saw it leaves its proposal open, to be answered
+again. A line that stays in the file after its close passes the lint, since it gives the close's
+answer, and closes nothing again. A proposal closed `removed` passes no line.
+
+Each id a closed proposal names is `owed` until a line at the close's revision or a later one
+sends it somewhere (see [spec-allocation.md](spec-allocation.md#the-due-revision)).
+
+Revision 2 of the worked example's file replaces its line `- P3: taken as R12.3` under
+`## Answered` with two lines, `- P1: answered: The count includes the worktree in progress.` and
+`- P2: declined: The report keeps to the worktrees it removed.`; it is taken in on 2026-12-08.
+R12.2 is then owed, since P1 named it, and a deferral at revision 2 accounts for it:
+
+```
+$ agentik spec intake requirements/queue.md
+held: Q1
+unchanged: G1 G2 N1 N2 R12.1 R12.2 R12.3
+closed: P1 answered
+closed: P2 declined
+intake: queue revision 2 taken in (last 1): requirements/queue/2.md
+$ agentik spec allocation --check queue
+allocation: queue: R12.2: owed since revision 2: P1 closed answered
+allocation: queue revision 2: 0 allocated, 0 by choices alone, 2 deferred, 0 to a proposal, 1 held, 1 owed
+$ agentik spec allocation queue R12.2 --defer "waits for the disk survey"
+allocation: queue revision 2: R12.2 appended to requirements/queue/allocation.jsonl
+$ agentik spec allocation --check queue
+allocation: queue revision 2: 0 allocated, 0 by choices alone, 3 deferred, 0 to a proposal, 1 held, 0 owed
+```
+
+The proposals log then ends with the two closes:
+
+```
+{"closed":"answered","date":"2026-12-08","format":"agentik.spec-proposal/1","id":"P1","key":"queue","revision":2,"text":"The count includes the worktree in progress."}
+{"closed":"declined","date":"2026-12-08","format":"agentik.spec-proposal/1","id":"P2","key":"queue","revision":2,"text":"The report keeps to the worktrees it removed."}
+```
+
 ## Not built yet
 
-- The intake writing a close from an answer line, the lint's history input reading this log, and
-  an id owed again when its proposal closes: the next release.
 - The states `question` and `diverged`, `stale`, and the generated status page; a skill that puts
   the open proposals to a person.

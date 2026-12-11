@@ -1,8 +1,9 @@
 """`agentik spec adopt FILE`: a spec store made from a ledger's statements export.
 
-FILE is one JSON object of the schema `agentik.decisions.statements-export/1`, which the
-ledger tool's `statements --export` writes; this module reads that file alone and opens no file
-of the ledger. It writes one spec record for each ADR that is not rejected and that has a
+FILE is one JSON object of the schema `agentik.decisions.statements-export/1`, an export of a
+ledger's statements already written; this module reads that file alone and opens no file of the
+ledger. A ledger already moved needs no export, and a new statement is written with
+`agentik spec propose`. It writes one spec record for each ADR that is not rejected and that has a
 statement or a retirement, or that a log line adds or retires a statement of, in prose or not
 (one converted to no statement is exported in prose), under the ADR's number; it replays the
 export's log as `adopt` lines and milestone lines; and it writes `SPEC.md` with the export's
@@ -436,8 +437,9 @@ def texts_of(store, move):
 
 def cmd_adopt(store, opts, out, err):
     if opts["file"] is None:
-        raise _refuse("name the export FILE that `agentik decisions statements --export` "
-                      "wrote; agentik spec adopt --help")
+        raise _refuse("name the export FILE, an agentik.decisions.statements-export/1 object "
+                      "already written; a new statement is written with agentik spec propose; "
+                      "agentik spec adopt --help")
     refuse_a_store(store)
     move = Move(read(opts["file"]), store.top)
     found = move.differences()

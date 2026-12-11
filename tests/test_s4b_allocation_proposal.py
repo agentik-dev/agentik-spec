@@ -100,8 +100,12 @@ class Line5TheCheck(Proposal):
                           {"id": "P2", "kind": "cannot-meet", "against": ["R1.5", "R1.1"]}])
         with open(self.plog, "ab") as fh:
             fh.write(self.p.close_bytes("desk", "P1", 1, DATE, "removed"))
-        obj = json.loads(self.checked(0, "desk", "--statements", a, "--json"))
+        # a line that names a closed proposal accounts for nothing; a close `removed` sets
+        # no due revision
+        obj = json.loads(self.checked(1, "desk", "--statements", a, "--json"))
         self.assertEqual([x["id"] for x in obj["keys"][0]["proposals"]], ["P2"])
+        self.assertEqual([(f["id"], f["said"]) for f in obj["findings"]],
+                         [("R1.4", "owed since revision 1: its line names P1, closed removed")])
 
     def test_with_p2s_record_taken_out_the_check_names_no_proposal(self):
         a = self.lines_to_both()

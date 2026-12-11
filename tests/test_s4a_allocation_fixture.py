@@ -2,10 +2,11 @@
 `allocation.jsonl`, its `proposals.jsonl` and two statements lists beside them,
 `statements-<repo>.json`, of made-up repos.
 
-After the intake of revision 1, `raise` gives the proposals log's bytes, and the writer's
-commands for every line, revision 2 taken in where its lines begin, give the allocation's.
-`--check` on the fixture exits 0 with the closing line's counts; with one line removed it names
-that id `owed`. Every run is a child process in a temp git checkout with a temp home.
+After the intake of revision 1, `raise` gives the proposals log's records, and the writer's
+commands for every line, revision 2 taken in where its lines begin, give the allocation's; the
+intake of revision 2, which answers `P1: taken` and `P2: taken`, gives its two closes. `--check`
+on the fixture exits 0 with the closing line's counts; with one line removed it names that id
+`owed`. Every run is a child process in a temp git checkout with a temp home.
 """
 
 import json
@@ -17,10 +18,10 @@ ALLOCATION = os.path.join(DESK, "allocation.jsonl")
 PROPOSALS = os.path.join(DESK, "proposals.jsonl")
 LISTS = [os.path.join(DESK, "statements-counter-app.json"),
          os.path.join(DESK, "statements-till-service.json")]
-CLOSING = ("allocation: loans revision 2: 24 allocated, 0 by choices alone, 1 deferred, "
-           "2 to a proposal, 0 held, 0 owed\n")
-SPARE = ("unallocated: counter-app/4: counter-app/4.1 counter-app/4.2\n"
-         "unallocated: till-service/4: till-service/4.1 till-service/4.2\n")
+CLOSING = ("allocation: loans revision 2: 25 allocated, 0 by choices alone, 2 deferred, "
+           "0 to a proposal, 0 held, 0 owed\n")
+SPARE = "unallocated: till-service/4: till-service/4.1 till-service/4.2\n"
+DATE_2 = "2026-12-02"
 
 
 def fixture_lines():
@@ -85,7 +86,8 @@ class TheFixture(Checkout):
         data, lines = fixture_lines()
         self.assertEqual(sorted(set(x["revision"] for x in lines)), [1, 2])
         self.taken(desk(1))
-        records = self.read(PROPOSALS)
+        whole = self.read(PROPOSALS)
+        records = b"".join(x + b"\n" for x in whole.split(b"\n") if b'"kind"' in x)
         for raw in records.decode("utf-8").split("\n")[:-1]:
             record = json.loads(raw)
             p = self.run_tool(*raise_argv(record), AGENTIK_SPEC_DATE=record["date"])
@@ -95,12 +97,12 @@ class TheFixture(Checkout):
         for run in commands(lines):
             revision, date, target = run["step"]
             if revision == 2 and len(self.allocation.intake.read_log(self.log, "loans")) == 1:
-                self.taken(desk(2))
+                self.taken(desk(2), AGENTIK_SPEC_DATE=DATE_2)
             p = self.run_tool("allocation", "loans", *(run["ids"] + argv_of(target)),
                               AGENTIK_SPEC_DATE=date)
             self.assertEqual((p.returncode, p.stderr), (0, b""), p.stdout)
         self.assertEqual(self.read(self.alog), data)
-        self.assertEqual(self.read(self.plog), records)
+        self.assertEqual(self.read(self.plog), whole)
         self.assertEqual(self.check(0, "loans", "--statements", LISTS[0], "--statements",
                                     LISTS[1]), SPARE + CLOSING)
 
@@ -111,13 +113,14 @@ class TheFixture(Checkout):
         from tests.test_s4b_proposals_reader import props
         p = props()
         found = p.proposals_of(p.read_log(PROPOSALS, "loans"))
-        self.assertEqual([(x.id, x.record["kind"], x.record["against"], x.close)
-                          for x in found.values()],
-                         [("P%s" % x["proposal"][1:], "question", [x["id"]], None)
+        self.assertEqual([(x.id, x.record["kind"], x.record["against"], x.close["closed"],
+                           x.close["as"], x.close["revision"]) for x in found.values()],
+                         [("P%s" % x["proposal"][1:], "question", [x["id"]], "taken", x["id"], 2)
                           for x in first if "proposal" in x])
         self.assertTrue(all(x.record["proposed"] for x in found.values()))
         self.assertNotIn("Q2", [x["id"] for x in first])
-        self.assertEqual([x["id"] for x in lines if x["revision"] == 2], ["R1.4", "R5.2", "Q2"])
+        self.assertEqual([x["id"] for x in lines if x["revision"] == 2],
+                         ["R1.4", "R5.2", "Q2", "R3.5", "R6.2"])
         repos = [set(v.split("/")[0] for v in x["statements"]) for x in first
                  if "statements" in x]
         self.assertGreaterEqual(len([r for r in repos if len(r) == 2]), 2)
@@ -142,5 +145,5 @@ class TheFixture(Checkout):
         self.assertEqual(self.check(1, "loans", *lists),
                          "allocation: loans: R2.3: owed since revision 1\n"
                          "unallocated: counter-app/2: counter-app/2.2\n" + SPARE
-                         + CLOSING.replace("24 allocated", "23 allocated").replace(
+                         + CLOSING.replace("25 allocated", "24 allocated").replace(
                              "0 owed", "1 owed"))

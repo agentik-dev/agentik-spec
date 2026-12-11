@@ -1,7 +1,7 @@
 """The command line of agentik-spec (CLI style guide sections 1 and 4.7; GUIDE section 10).
 
     agentik-spec --help | --version | version | help [VERB]
-    agentik-spec lint <file> [--history <log>] [--json]
+    agentik-spec lint <file> [--history <log>] [--proposals <log>] [--json]
     agentik-spec intake <file> [--dry-run] [--json]
     agentik-spec status --check [--json]
     agentik-spec allocation <key> <id>... (--to R/N.K)... (--choice R/N)... | --defer REASON
@@ -88,12 +88,14 @@ EXITS = (
 
 DETAIL = {
     "lint": (
-        "usage: agentik spec lint <file> [--history <log>] [--json]",
+        "usage: agentik spec lint <file> [--history <log>] [--proposals <log>] [--json]",
         "",
         "Checks the form of a requirements file of format requirements/1, as the page",
         "docs/requirements-1.md states it: one line a finding, in line order, then one",
         "closing line. --history reads the log of earlier revisions and refuses an id that",
-        "left the file without a removed line. --json prints one agentik.reqlint/1 object;",
+        "left the file without a removed line. --proposals reads the key's proposals log",
+        "and refuses an answer line it does not allow. --json prints one agentik.reqlint/1",
+        "object;",
         "the exit code stays the same. Output and exit are reqlint.py's, byte for byte; it",
         "writes nothing.",
     ),
@@ -105,10 +107,17 @@ DETAIL = {
         "last refused, then the frozen copy requirements/<key>/<revision>.md and one line",
         "appended to requirements/<key>/intake.jsonl, in the records holder's requirements",
         "folder.",
-        "It prints the delta against the last revision, one line a class, then one closing",
-        "line. --dry-run runs every check and writes nothing; --json prints one",
-        "agentik.spec.intake/1 object. Exit 1: the lint refused, a draft, or a revision not",
-        "above the last; exit 2: usage, or a file outside its place.",
+        "Where the key has a proposals log, requirements/<key>/proposals.jsonl, the lint",
+        "reads it too, and after the log line the intake appends, in one write, a close for",
+        "each open proposal an intake line answers or whose ids are all removed. Every run",
+        "first writes the closes the intake log owes, a refused one included, so a run cut",
+        "between the two writes is mended by running it again.",
+        "It prints the delta against the last revision, one line a class, then one line a",
+        "close, closed: <id> <word>, then one closing line. --dry-run runs every check and",
+        "writes nothing; --json prints one agentik.spec.intake/1 object, with closed where",
+        "the key has a proposals log. Exit 1: the lint refused, a draft, or a revision not",
+        "above the last; exit 2: usage, a file outside its place, a proposals log that",
+        "cannot be read, or closes that cannot be appended.",
     ),
     "status": (
         "usage: agentik spec status --check [--json]",
@@ -289,13 +298,16 @@ DETAIL = {
     "adopt": (
         "usage: agentik spec adopt FILE [--preview] [--repo DIR]",
         "",
-        "Makes the spec store from FILE, the export `agentik decisions statements --export`",
-        "writes: one spec record for each ADR with statements, under the ADR's number; the",
+        "Makes the spec store from FILE, an export of a ledger's statements already written",
+        "(agentik.decisions.statements-export/1): one spec record for each ADR with",
+        "statements, under the ADR's number; the",
         "ledger's log replayed as adopt lines and milestone lines; SPEC.md with the export's",
         "next number and tag names. It runs only where no store exists, in the main working",
         "tree on main, under the lock, and writes every file or none. Before it writes it",
         "folds what it would write and compares it with the export: a difference is exit 1,",
-        "one line each. --preview prints the summary and the files and writes nothing.",
+        "one line each. --preview prints the summary and the files and writes nothing. A",
+        "ledger already moved needs no export; a new statement is written with agentik spec",
+        "propose.",
     ),
     "doctor": (
         "usage: agentik spec doctor [--json]",

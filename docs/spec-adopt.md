@@ -8,7 +8,7 @@ writes one JSON file, and this tool reads that file alone.
 
 | step | tool | what it does |
 |---|---|---|
-| 1 | the ledger tool | `agentik decisions statements --export FILE` writes the export, schema `agentik.decisions.statements-export/1`: `tags`, `next`, `adrs`, `log`, `milestones`, `in_force`, `removed` |
+| 1 | the ledger tool | an export already written, one JSON file of schema `agentik.decisions.statements-export/1`: `tags`, `next`, `adrs`, `log`, `milestones`, `in_force`, `removed`; a ledger already moved needs none, and a new statement is written with `agentik spec propose` |
 | 2 | this tool | `agentik spec adopt FILE` makes the spec store from it |
 | 3 | the ledger tool | `release` takes the statements out of the ledger, which then holds its choices alone |
 

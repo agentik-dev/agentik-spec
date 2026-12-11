@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """reqlint: the form check of a product requirements file, format requirements/1.
 
-    reqlint.py <file> [--history <log>] [--json]
+    reqlint.py <file> [--history <log>] [--proposals <log>] [--json]
     reqlint.py --help | --version
 
 One file on the standard library alone, at a floor of Python 3.9. It imports nothing else and
@@ -15,7 +15,10 @@ The functions a caller may import:
   after its closing `---`;
 - read_text(path, what): a file's text as UTF-8, or a Usage error in the program's words;
 - read_history(text, key): the lines of an intake log, or a Usage error;
-- lint(doc, history=None): every finding of the file, in line order;
+- read_proposals(data, key): the lines of a proposals log, from its bytes or its text, or a
+  Usage error;
+- lint(doc, history=None, proposals=None): every finding of the file, in line order;
+- answer_close(answer, record): the close an answer line gives its proposal;
 - digests(doc): the ids, groups, questions, removed ids and answers an intake line holds;
 - report(path, doc, findings, as_json): the program's output for those findings;
 - main(argv=None, out=None, err=None): the program; its output is plain text, byte for byte
@@ -34,6 +37,8 @@ import unicodedata
 FORMAT = "requirements/1"
 SCHEMA = "agentik.reqlint/1"
 INTAKE = "agentik.spec-intake/1"
+PROPOSAL = "agentik.spec-proposal/1"
+CLOSE_WORDS = ("taken", "answered", "declined", "removed")
 KEYS = ("format", "key", "title", "revision", "status")
 SECTIONS = ("Problem", "Goals", "Non-goals", "Requirements", "Qualities", "Terms",
             "Open questions", "Answered", "Removed")
@@ -77,15 +82,18 @@ VAGUE = tuple((word, re.compile(r"\b%s\b" % word, re.IGNORECASE))
               for word in ("some", "about", "fast", "easy"))
 SPAN = re.compile(r"`([^`]+)`")
 
-HELP = """usage: reqlint.py <file> [--history <log>] [--json]
+HELP = """usage: reqlint.py <file> [--history <log>] [--proposals <log>] [--json]
        reqlint.py --help | --version
 
 Checks the form of a requirements file of format requirements/1: its front matter, its
 sections, its ids, each requirement group, each sentence and the phrases it refuses or warns
 of. With --history it reads an intake log (agentik.spec-intake/1) and refuses an id that left
-the file without a `## Removed` line, or came back after one. It prints one line a finding,
-in line order, then one closing line; --json prints one agentik.reqlint/1 object instead. It
-writes nothing.
+the file without a `## Removed` line, or came back after one. With --proposals it reads the
+key's proposals log (agentik.spec-proposal/1) and refuses an answer line the log does not
+allow: a proposal it does not hold, one closed or answered before by another answer, one
+closed as removed, or a `taken` or `taken as` that does not fit the proposal. It prints one
+line a finding, in line order, then one closing line; --json prints one agentik.reqlint/1
+object instead. It writes nothing.
 
 exit codes:
   0  nothing refused (warnings pass)
@@ -728,6 +736,57 @@ def read_history(text, key=None):
     return found
 
 
+def read_proposals(data, key=None):
+    """The proposals log's lines as objects, oldest first, from its bytes or its text; a Usage
+    error names the line that cannot be read. Of each line it reads only what the answer lines
+    are checked by: `format`, `key` and `id`; a record's `revision`, `against` and `proposed`;
+    a close's `closed`, `as` and `text`. A line with `closed` is a close, any other a record."""
+    if isinstance(data, bytes):
+        try:
+            data = data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise Usage("line %d is not UTF-8" % (data.count(b"\n", 0, exc.start) + 1),
+                        "bad_log")
+    found = []
+    lines = data.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()                # the file's final newline is no blank line
+    for n, raw in enumerate(lines, 1):
+        if not raw.strip():
+            raise Usage("line %d is blank" % n, "bad_log")
+        try:
+            obj = json.loads(raw, parse_int=lambda s: int(s) if len(s) <= 20 else None)
+        except (ValueError, RecursionError):
+            raise Usage("line %d is not JSON" % n, "bad_log")
+        if not isinstance(obj, dict) or obj.get("format") != PROPOSAL:
+            raise Usage("line %d is no %s object" % (n, PROPOSAL), "bad_log")
+        if not isinstance(obj.get("key"), str):
+            raise Usage("line %d has no key" % n, "bad_log")
+        if key is not None and obj["key"] != key:
+            raise Usage("line %d is of key `%s`, not the file's `%s`"
+                        % (n, shown(obj["key"]), shown(key)), "bad_log")
+        if not isinstance(obj.get("id"), str) or kind_of(obj["id"]) != "proposal":
+            raise Usage("line %d has no proposal's id, `P<n>`" % n, "bad_log")
+        if "closed" in obj:
+            if not isinstance(obj["closed"], str) or obj["closed"] not in CLOSE_WORDS:
+                raise Usage("line %d closes with none of %s" % (n, ", ".join(CLOSE_WORDS)),
+                            "bad_log")
+            for name in ("as", "text"):
+                if name in obj and not isinstance(obj[name], str):
+                    raise Usage("line %d has `%s` that is no text" % (n, name), "bad_log")
+        else:
+            if type(obj.get("revision")) is not int or obj["revision"] < 1:
+                raise Usage("line %d has no revision, a whole number above 0" % n, "bad_log")
+            against = obj.get("against")
+            if not isinstance(against, list) or not all(isinstance(x, str) for x in against):
+                raise Usage("line %d has no `against`, a list of ids" % n, "bad_log")
+            if obj.get("proposed") is not None and not isinstance(obj["proposed"], str):
+                raise Usage("line %d has `proposed` that is neither text nor null" % n,
+                            "bad_log")
+        found.append(obj)
+    return found
+
+
 def _phrases(doc, item, findings):
     def hit(line, rule, words, level, message):
         if words:
@@ -743,9 +802,10 @@ def _phrases(doc, item, findings):
         "%s reads as a name in code; a requirement names behaviour")
 
 
-def lint(doc, history=None):
+def lint(doc, history=None, proposals=None):
     """Every finding of the file, parse's and the lint's, in line order; `history` is the
-    intake log's lines as read_history() gives them."""
+    intake log's lines as read_history() gives them, `proposals` the proposals log's lines as
+    read_proposals() gives them, or None where no proposals log is read."""
     findings = list(doc.findings)
     if doc.stopped:
         return findings
@@ -770,10 +830,14 @@ def lint(doc, history=None):
         if absent:
             add(q.line, "question-id", "%s names %s, which the file does not define"
                 % (q.id, ", ".join(absent)), q.id)
+    refused_answers = set()
     for a in doc.answered:
         if a.taken_as and a.taken_as not in doc.defined and a.taken_as not in doc.unread:
             add(a.line, "answered", "%s is taken as %s, which the file does not define"
                 % (a.id, a.taken_as), a.id)
+            refused_answers.add(a.line)
+    if proposals is not None:
+        _answers(doc, history or [], proposals, refused_answers, add)
     for r in doc.removed:
         if r.id in doc.defined:
             add(r.line, "removed-present", "%s has a removed line and is defined at line %d"
@@ -810,6 +874,113 @@ def lint(doc, history=None):
     return findings
 
 
+def answer_close(answer, record):
+    """The close an answer line gives its proposal: (word, as, text), with None where the close
+    holds no `as` or no `text`. `answer` is the text after `- P<n>: `, as an intake line holds
+    it; `record` is the proposal's record, or None. `taken` of a proposal that names one id
+    closes `as` that id. An answer of another form is None."""
+    m = ANSWER.match(answer) if isinstance(answer, str) else None
+    if not m:
+        return None
+    if m.group(2) is not None:
+        return ("taken", m.group(2), None)
+    if m.group(3) is not None:
+        return ("answered", None, m.group(3))
+    if m.group(4) is not None:
+        return ("declined", None, m.group(4))
+    against = (record or {}).get("against") or []
+    return ("taken", against[0] if len(against) == 1 else None, None)
+
+
+def answered_by(history, record):
+    """(line, (word, as, text)) of the earliest line of the intake log `history` above the
+    record's revision whose `answered` gives the proposal an answer, or None: a line taken in
+    at or below the revision at which the proposal was raised is no answer to it."""
+    for line in history:
+        if line["revision"] <= record["revision"]:
+            continue
+        answered = line.get("answered")
+        answer = answered.get(record["id"]) if isinstance(answered, dict) else None
+        close = answer_close(answer, record) if isinstance(answer, str) else None
+        if close is not None:
+            return line, close
+    return None
+
+
+def _earlier(history, records):
+    """Each proposal of `records` (id: record) that a line of `history` answers already, by
+    `answered_by`: id: (that line's revision, its answer as the line holds it)."""
+    earlier = {}
+    for p, record in records.items():
+        found = answered_by(history, record)
+        if found is not None:
+            earlier[p] = (found[0]["revision"], found[0]["answered"][p])
+    return earlier
+
+
+def _answers(doc, history, proposals, skip, add):
+    """Each answer line checked against the proposals log and the history input; one finding
+    a line, none for a line in `skip`, which the file's own check refused already."""
+    records, closes = {}, {}
+    for line in proposals:
+        (closes if "closed" in line else records).setdefault(line["id"], line)
+    earlier, held = _earlier(history, records), {}     # id: the first revision
+    for entry in history:
+        for id_ in entry["ids"]:
+            held.setdefault(id_, entry["revision"])
+    texts = digests(doc)["ids"]
+    for a in doc.answered:
+        if a.line not in skip:
+            why = _answer_fault(doc, a, records.get(a.id), closes.get(a.id), earlier.get(a.id),
+                                held, texts)
+            if why:
+                add(a.line, "answered", why, a.id)
+
+
+def _answer_fault(doc, a, record, close, earlier, held, texts):
+    if record is None and close is None:
+        return "%s is not in the proposals log" % a.id
+    mine = answer_close(a.text, record)
+    if close is not None:
+        if close["closed"] == "removed":
+            return "%s is closed `removed`: no answer line is given for it" % a.id
+        if (close["closed"], close.get("as"), close.get("text")) == mine:
+            return None
+        return "%s is closed `%s` with another answer: give its answer or drop the line" \
+            % (a.id, close["closed"])
+    if earlier is not None:
+        if answer_close(earlier[1], record) == mine:
+            return None
+        return "%s is answered at revision %d by `%s`: give that answer or drop the line" \
+            % (a.id, earlier[0], shown(earlier[1]))
+    if a.taken_as is not None:
+        if record["against"]:
+            return "%s names %s, so it is not `taken as` a new sentence: write `taken` or " \
+                "`answered`" % (a.id, ", ".join(shown(i) for i in record["against"]))
+        if a.taken_as in held:
+            return "%s is taken as %s, which revision %d holds: `taken as` names a new " \
+                "sentence" % (a.id, a.taken_as, held[a.taken_as])
+        return None
+    if mine[0] != "taken":
+        return None
+    if record.get("proposed") is None:
+        return "%s has no proposed sentence to take: write `answered`" % a.id
+    if not record["against"]:
+        return "%s names no id to take its sentence: write `taken as <sentence>` for a new " \
+            "sentence, or `answered`" % a.id
+    want = digest(record["proposed"])
+    for id_ in record["against"]:
+        if id_ in doc.unread:
+            continue
+        if id_ not in texts:
+            return "%s names %s, which the file does not define: write `answered`" \
+                % (a.id, shown(id_))
+        if texts[id_] != want:
+            return "%s's text is not the proposed sentence of %s: write `answered`" \
+                % (shown(id_), a.id)
+    return None
+
+
 def digests(doc):
     """The parts an intake line holds: ids and groups to their digests, each question's
     named ids, the removed ids and the answers."""
@@ -830,13 +1001,17 @@ def digests(doc):
 
 # ---- the program -------------------------------------------------------------------------
 
-def read_text(path, what):
+def read_bytes(path, what):
     try:
         with open(path, "rb") as fh:
-            data = fh.read()
+            return fh.read()
     except OSError as exc:
         raise Usage("%s: cannot read the %s (%s)" % (shown(path, None), what,
                     exc.strerror or exc.__class__.__name__), "bad_file")
+
+
+def read_text(path, what):
+    data = read_bytes(path, what)
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -901,6 +1076,7 @@ def main(argv=None, out=None, err=None):
             write(out, "reqlint %s\n" % FORMAT)
             return 0
         path, log, words, seen_json = None, None, list(argv), False
+        proposals_log = None
         while words:
             word = words.pop(0)
             if word == "--json" and not seen_json:
@@ -909,6 +1085,12 @@ def main(argv=None, out=None, err=None):
                 if not words:
                     raise Usage("--history names an intake log")
                 log = words.pop(0)
+            elif word == "--proposals":
+                if proposals_log is not None:
+                    raise Usage("--proposals is given twice; reqlint.py --help")
+                if not words:
+                    raise Usage("--proposals names a proposals log")
+                proposals_log = words.pop(0)
             elif word.startswith("-") and word != "-":
                 raise Usage("no option `%s`; reqlint.py --help" % shown(word, 40))
             elif path is None:
@@ -919,17 +1101,25 @@ def main(argv=None, out=None, err=None):
             raise Usage("name a requirements file; reqlint.py --help")
         text = read_text(path, "requirements file")
         log_text = read_text(log, "intake log") if log is not None else None
+        proposals_data = read_bytes(proposals_log, "proposals log") \
+            if proposals_log is not None else None
         doc = parse(text)
-        history = None
+        # a log's key is compared only with a key of the right form, so a file with a bad key
+        # shows its `key` finding
+        key = doc.value("key")
+        key = key if key and KEY_VALUE.match(key) else None
+        history = proposals = None
         if log_text is not None:
             try:
-                # the log's key is compared only with a key of the right form, so a file
-                # with a bad key shows its `key` finding
-                key = doc.value("key")
-                history = read_history(log_text, key if key and KEY_VALUE.match(key) else None)
+                history = read_history(log_text, key)
             except Usage as exc:
                 raise Usage("%s: %s" % (shown(log, None), exc.message), exc.code)
-        findings = lint(doc, history)
+        if proposals_data is not None:
+            try:
+                proposals = read_proposals(proposals_data, key)
+            except Usage as exc:
+                raise Usage("%s: %s" % (shown(proposals_log, None), exc.message), exc.code)
+        findings = lint(doc, history, proposals)
         write(out, report(path, doc, findings, as_json))
         return 1 if any(f["level"] == "refused" for f in findings) else 0
     except Usage as exc:
