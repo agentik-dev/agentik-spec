@@ -57,9 +57,10 @@ class Unreadable(ValueError):
 
 def read(path, blanks=None):
     """The events of the log at `path`, in file order; a missing file holds none. A line is
-    read up to `\\n` alone; one that is not a JSON object, gives a key twice, holds a line
-    break of another kind or names an event other than `accept` and `reject` is
-    `Unreadable`. A blank line is skipped and its number added to `blanks` when given."""
+    read up to `\\n` alone and left to `json.loads`, so a `\\r` before it and a line break of
+    another kind inside a string are read; one that is not a JSON object, gives a key twice
+    or names an event other than `accept` and `reject` is `Unreadable`. A blank line is
+    skipped and its number added to `blanks` when given."""
     if not os.path.exists(path):
         return []
     with open(path, "rb") as handle:
@@ -81,8 +82,6 @@ def read(path, blanks=None):
 
 
 def _event(number, raw):
-    if RAW_BREAK.search(raw):
-        raise Unreadable(LOG, number, "the line holds a raw control character or line break")
     try:
         event = json.loads(raw, object_pairs_hook=_unique)
     except _Twice as exc:

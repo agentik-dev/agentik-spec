@@ -484,6 +484,37 @@ class TheInvariants(Temp):
         self.check("log.jsonl:3: the event 'milestone-open' is not one of accept, reject")
 
 
+class TheLogsReader(Temp):
+    """The log's reader is the source's: a line is split on `\\n` alone and left to
+    `json.loads`, so a CRLF line end and a raw U+2028, U+2029 or U+0085 inside a string are
+    read."""
+
+    def setUp(self):
+        Temp.setUp(self)
+        self.second()
+        self.statements = json.loads(self.ok("statements", "--json", "--all"))
+
+    def reads(self):
+        self.ok("render", "--check")
+        self.assertEqual(json.loads(self.ok("statements", "--json", "--all")), self.statements)
+        self.ok("propose", "--title", "Next", "--area", "Transport")
+
+    def test_a_log_whose_lines_end_in_crlf(self):
+        log = self.read("spec", "log.jsonl")
+        self.write("spec/log.jsonl", log.replace("\n", "\r\n"))
+        self.reads()
+
+    def test_a_raw_line_break_of_another_kind_inside_a_source(self):
+        log = self.read("spec", "log.jsonl")
+        for char in ("\u2028", "\u2029", "\x85"):
+            with self.subTest(char=hex(ord(char))):
+                said = '"source":"%s"' % SOURCE
+                self.assertEqual(log.count(said), 2)
+                self.write("spec/log.jsonl", log.replace(said, '"source":"the owner,%sin review"'
+                                                         % char))
+                self.reads()
+
+
 class TheCheckouts(Temp):
     """Section 3 line 5: a linked worktree and another branch refused; `propose` there."""
 
@@ -835,7 +866,7 @@ class TheParserAndTheLog(unittest.TestCase):
                            (good.replace('"date":"d",', ""), "needs a date"),
                            (good.replace('"spec":1', '"spec":true'), "spec must be"),
                            (good.replace('"spec":1', '"spec":0'), "spec must be"),
-                           (good.replace('"d"', '"d "'), "raw control character"),
+                           (good.replace('"d"', '"d\x01"'), "not JSON"),
                            ("{", "not JSON")):
             with self.subTest(line=line):
                 with tempfile.TemporaryDirectory() as tmp:
