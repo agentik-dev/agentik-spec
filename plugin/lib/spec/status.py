@@ -1,6 +1,6 @@
 """`agentik spec status`: each id's state, and the revisions that wait for an intake.
 
-    agentik spec status [<key>] [--statements FILE]... [--json]
+    agentik spec status [<key>] [--statements FILE]... [--json | --write]
     agentik spec status --check [--json]
 
 The first form gives each sentence and quality of a key the first of the ten states of
@@ -8,8 +8,13 @@ The first form gives each sentence and quality of a key the first of the ten sta
 or not) and its closed ones, for the key named or for each key of the records holder that has
 an intake log, in name order. `--statements` is read as `allocation --check` reads it; with
 none, the working checkout's own spec store is read with its proof and no result file. It
-writes nothing and exits 0 whatever the states; a usage error, a log or a list its reader
-refuses is exit 2, in the words `allocation --check` has for it.
+exits 0 whatever the states; a usage error, a log or a list its reader refuses is exit 2, in
+the words `allocation --check` has for it. `--json` prints one `agentik.spec.status/1` object;
+with neither `--json` nor `--write` it prints each key's `STATUS.md` bytes, and writes nothing.
+`--write` writes `requirements/<key>/STATUS.md` of each key whole (a temp file in its folder,
+then a rename) where its bytes differ, after every key's refusals are passed: a line in force
+that names a repo with no list given, a `STATUS.md` that is a link or no file, a folder that
+cannot be written.
 
 `--check` is its own form: for each `requirements/*.md` of the records holder found from the
 working folder, in name order, it reads the front matter up to its closing `---` and no
@@ -27,7 +32,7 @@ import sys
 
 import reqlint
 
-from .intake import Refusal, error_object, holder_of, is_live, shown_path
+from .intake import Refusal, error_object, holder_of, is_live, shown_path, within
 
 SCHEMA = "agentik.spec.status-check/1"
 STATES_SCHEMA = "agentik.spec.status/1"
@@ -37,6 +42,11 @@ FRONT = 65536
 # a word is echoed back only where it is plain, as the command line's own refusals do
 PLAIN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SAFE = re.compile(r"^[A-Za-z0-9/._-]+$")
+FILE_FORMAT = "agentik.spec-status/1"
+NAME = "STATUS.md"
+# a cell's text made harmless: a backslash, `|`, a backquote and `<` escaped, a line break a space
+CELL = str.maketrans({"\\": "\\\\", "|": "\\|", "`": "\\`", "<": "&lt;", "\n": " ",
+                      "\r": " "})
 
 
 def read_front(path):
@@ -200,9 +210,6 @@ def parse_states(argv):
         raise Refusal("status takes one key or none; agentik spec status --help")
     if as_json and write:
         raise Refusal("--json and --write are two forms; give one; agentik spec status --help")
-    if not as_json:
-        raise Refusal("status prints --json alone; STATUS.md is not built yet: agentik spec "
-                      "status --json")
     return (words[0] if words else None), files, as_json, write
 
 
@@ -241,10 +248,176 @@ def key_object(key, found):
                    for p in found.closed]}
 
 
+def cell(text):
+    """A table cell's text: the record's text with a backslash, `|`, a backquote and `<`
+    escaped and each line break a space, so that no text closes the cell, opens a code span or
+    a comment, or starts a line of its own."""
+    return ("" if text is None else str(text)).translate(CELL)
+
+
+def table(head, rows):
+    """The lines of a table: its head, its rule, and a line for each row, each cell made
+    harmless."""
+    found = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    found.extend("| " + " | ".join(cell(c) for c in row) + " |" for row in rows)
+    return found
+
+
+def said(statement):
+    """A statement of a line, `<repo>/<N.K>` with its proof word."""
+    from . import states
+    if not statement.in_force:
+        return "%s (not in force)" % statement.value
+    word = states.word_of(statement)
+    if word is None:
+        return "%s (not read)" % statement.value
+    if not states.expects(statement):
+        return "%s (%s, no proof expected)" % (statement.value, word)
+    return "%s (%s)" % (statement.value, word)
+
+
+def named(proposal, kinds):
+    return "%s (%s)" % (proposal, kinds.get(proposal, "not in the log"))
+
+
+def reason_of(item, kinds):
+    """The reason cell of an id, built from its reason's values alone."""
+    why, state = item.reason, item.state
+    if state == "removed":
+        head = "removed at revision %d" % why["revision"]
+        return "; ".join([head] + ([", ".join(said(t) for t in item.statements)]
+                                   if item.statements else []))
+    if state == "held":
+        return "held by " + ", ".join(why["questions"])
+    if state in ("question", "diverged"):
+        return ", ".join(named(p["id"], kinds) for p in why["proposals"])
+    if state == "owed":
+        close = why["closed"]
+        return "owed since revision %d" % why["since"] + (
+            "; %s closed: %s" % (named(close["proposal"], kinds), close["closed"])
+            if close else "")
+    if state == "deferred":
+        return "deferred: " + why["deferred"]
+    if state == "suspect":
+        return "; ".join(why["left"])
+    parts = []
+    if item.statements:
+        parts.append(", ".join(said(t) for t in item.statements))
+    if why.get("choices"):
+        parts.append("choices %s, not read in force" % ", ".join(why["choices"]))
+    if not parts:
+        parts.append("no statement")
+    if "proposal" in why:
+        parts.append(named(why["proposal"], kinds))
+    return "; ".join(parts)
+
+
+def title_of(place, revision):
+    """The title of the key's frozen copy of `revision`, or None where it cannot be read."""
+    if revision is None:
+        return None
+    path = os.path.join(place.keydir, "%d.md" % revision)
+    if not os.path.isfile(path) or not within(place.folder, path):
+        return None
+    doc = read_front(path)
+    return doc.value("title") if doc is not None else None
+
+
+def file_text(key, title, found, lists):
+    """The bytes of `STATUS.md` of one key, as text: the same inputs give the same text."""
+    from . import states
+    kinds = dict((p.id, p.record["kind"]) for p in list(found.proposals) + list(found.closed))
+    head = "# " + cell(key) + ("" if title is None else ": " + cell(title))
+    head += ", no revision taken in" if found.revision is None else \
+        ", revision %d" % found.revision
+    lines = ["<!-- %s: generated by agentik spec status --write; do not edit -->"
+             % FILE_FORMAT, "", head, "",
+             ", ".join("%s %d" % (s, found.counts[s]) for s in states.STATES)]
+
+    def part(title_, head_, rows):
+        if rows:
+            lines.extend(["", "## " + title_, ""] + table(head_, rows))
+    part("States", ("id", "state", "reason"),
+         [(s.id, s.state, reason_of(s, kinds)) for s in found.ids])
+    part("Open questions", ("question", "ids"),
+         [(q, ", ".join(ids) if isinstance(ids, list) else ids)
+          for q, ids in found.questions.items()])
+    part("Open proposals", ("proposal", "kind", "ids", "from", "reason", "proposed", "stale"),
+         [(p.id, p.record["kind"], ", ".join(p.record["against"]), p.record["from"],
+           p.record["reason"], p.record.get("proposed") or "",
+           "stale" if p.id in found.stale else "") for p in found.proposals])
+    part("Closed proposals", ("proposal", "kind", "closed", "revision", "answer"),
+         [(p.id, p.record["kind"], p.close["closed"], p.close["revision"],
+           "; ".join(([("as " + p.close["as"])] if p.close.get("as") else [])
+                     + ([p.close["text"]] if p.close.get("text") else [])))
+          for p in found.closed])
+    part("Removed", ("id", "revision", "statements"),
+         [(s.id, s.reason["revision"], ", ".join(said(t) for t in s.statements))
+          for s in found.removed])
+    part("Not read", ("repo", "why"),
+         [(r, "its list holds no proof" if r in lists else "no list given")
+          for r in sorted(found.unread)])
+    return "\n".join(lines) + "\n"
+
+
+def target_of(place, key):
+    """The path of the key's `STATUS.md`; a Refusal where it is a link or no file, or where
+    its folder cannot be written."""
+    path = os.path.join(place.keydir, NAME)
+    shown = "requirements/%s/%s" % (key, NAME)
+    if os.path.islink(path):
+        raise Refusal("%s is a link; status writes a file of its own there" % shown,
+                      "bad_place")
+    if os.path.lexists(path) and not os.path.isfile(path):
+        raise Refusal("%s is not a file" % shown, "bad_place")
+    if not os.access(place.keydir, os.W_OK):
+        raise Refusal("cannot write %s: its folder cannot be written" % shown, "bad_place")
+    return path
+
+
+def current(path):
+    """The file's bytes, or None where it is not there."""
+    try:
+        with open(path, "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def write_whole(path, data, shown):
+    """`data` written to `path` whole: a temp file in its folder, then a rename; the temp file
+    removed on any failure."""
+    from .intake import _temp
+    try:
+        fd, tmp = _temp(os.path.dirname(path), NAME)
+    except OSError as exc:
+        raise Refusal("cannot write %s (%s)" % (shown, exc.strerror or exc.__class__.__name__),
+                      "bad_place")
+    try:
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view):]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, path)
+    except BaseException as exc:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        if isinstance(exc, OSError):
+            raise Refusal("cannot write %s (%s)" % (
+                shown, exc.strerror or exc.__class__.__name__), "bad_place")
+        raise
+
+
 def run_states(argv, stdin):
-    """(exit, stdout text) of the states' form; raises Refusal for exit 2. It writes nothing."""
+    """(exit, stdout text) of the states' form; raises Refusal for exit 2. Only `--write`
+    writes, and only after every key's refusals are passed."""
     from . import allocation, intake, proposals, states
-    key, files, _as_json, _write = parse_states(argv)
+    key, files, as_json, write = parse_states(argv)
     holder = holder_of(os.getcwd())
     if key is not None:
         place = allocation.place_of(None, key, holder)
@@ -265,10 +438,32 @@ def run_states(argv, stdin):
         known = proposals.proposals_at(place, k)
         one = states.states_of(history, lines, known, lists)
         unread |= one.unread
-        found.append(key_object(k, one))
-    obj = {"schema": STATES_SCHEMA, "ok": True, "tool": "spec", "keys": found,
-           "lists": sorted(lists), "unread": sorted(unread)}
-    return 0, json.dumps(obj, ensure_ascii=True) + "\n"
+        found.append((k, place, one))
+    if as_json:
+        obj = {"schema": STATES_SCHEMA, "ok": True, "tool": "spec",
+               "keys": [key_object(k, one) for k, _place, one in found],
+               "lists": sorted(lists), "unread": sorted(unread)}
+        return 0, json.dumps(obj, ensure_ascii=True) + "\n"
+    texts = [(k, place, file_text(k, title_of(place, one.revision), one, lists))
+             for k, place, one in found]
+    if not write:
+        return 0, "".join(text for _k, _place, text in texts)
+    for k, _place, one in found:
+        missing = sorted(one.unread - set(lists))
+        if missing:
+            raise Refusal("key `%s`: a line in force names the repo `%s`, and no list of it is "
+                          "given; give it with --statements" % (k, missing[0]),
+                          "bad_statements")
+    targets = [(k, target_of(place, k), text) for k, place, text in texts]
+    said_ = []
+    for k, path, text in targets:
+        data, shown = text.encode("utf-8"), "requirements/%s/%s" % (k, NAME)
+        if current(path) == data:
+            said_.append("status: %s is current\n" % shown)
+            continue
+        write_whole(path, data, shown)
+        said_.append("status: wrote %s\n" % shown)
+    return 0, "".join(said_)
 
 
 def main(argv, out, err, stdin=None):

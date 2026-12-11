@@ -3,11 +3,12 @@ one.
 
 A folder holds what a requirements key's folder holds after its runs (each frozen copy
 `<revision>.md`, `intake.jsonl`, `allocation.jsonl`, `proposals.jsonl`), the statements lists
-`statements-<repo>.json` its runs read, and `status.json`, the object `status <key> --json`
-gives for it. The key is `bakery`; the lists are those of the made-up repos `oven-app` and
-`till-app`. `make(name, dest)` builds one by this tool's own verbs (`intake`, `raise`,
-`allocation`) in a temp git checkout with a temp home and a fixed date; `read(name)` gives
-what `states.states_of` takes, read with the tool's readers. The folders are made once and
+`statements-<repo>.json` its runs read, `status.json`, the object `status <key> --json`
+gives for it, and `STATUS.md`, the file `status <key>` prints and `--write` writes for it. The
+key is `bakery`; the lists are those of the made-up repos `oven-app` and `till-app`.
+`make(name, dest)` builds one by this tool's own verbs (`intake`, `raise`, `allocation`) in a
+temp git checkout with a temp home and a fixed date; `read(name)` gives what
+`states.states_of` takes, read with the tool's readers. The folders are made once and
 kept; a test reads them from disk and never makes one:
 
     PYTHONPATH=plugin/lib python3 -m tests.states_fixture [<name>...]
@@ -208,6 +209,12 @@ def make(name, dest):
         if p.returncode != 0:
             raise SystemExit("%s: status: %s" % (name, p.stderr.decode()))
         with open(os.path.join(dest, "status.json"), "wb") as fh:
+            fh.write(p.stdout)
+        p = subprocess.run([LAUNCHER] + [w for w in argv if w != "--json"], cwd=repo, env=env,
+                           capture_output=True, timeout=60)
+        if p.returncode != 0:
+            raise SystemExit("%s: status: %s" % (name, p.stderr.decode()))
+        with open(os.path.join(dest, "STATUS.md"), "wb") as fh:
             fh.write(p.stdout)
     finally:
         shutil.rmtree(tmp, True)
