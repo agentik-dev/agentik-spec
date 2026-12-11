@@ -4,6 +4,11 @@
     agentik-spec lint <file> [--history <log>] [--json]
     agentik-spec intake <file> [--dry-run] [--json]
     agentik-spec status --check [--json]
+    agentik-spec propose --title T --area A [--adr N] | --renumber N [--repo DIR]
+    agentik-spec accept N [N ...] --source S | --preview [--repo DIR]
+    agentik-spec reject N --reason R [--repo DIR]
+    agentik-spec statements --json [--all] [--repo DIR]
+    agentik-spec render [--check] [--repo DIR]
     agentik-spec describe --json
     agentik-spec doctor [--json]
     agentik-spec install-cli [--prefix P] [--force]
@@ -12,8 +17,9 @@ Every byte a person reads leaves through `agentik_term`. An unknown verb or opti
 one line on stderr and nothing on stdout; `--json` never changes an exit code. `describe`
 imports nothing that starts a process and writes nothing (GUIDE section 11.1). `lint` runs
 `reqlint.main`, the module beside this package, in this process, and its stdout, stderr and exit
-code are reqlint's; `intake` and `status` write through reqlint's `write` as well, so the bytes
-of these verbs do not leave through `agentik_term`.
+code are reqlint's; `intake`, `status` and the spec store's five verbs (module `store`) write
+through reqlint's `write` as well, so the bytes of these verbs do not leave through
+`agentik_term`.
 """
 
 import os
@@ -34,6 +40,11 @@ VERBS = (
     ("lint", "Check a requirements file's form."),
     ("intake", "Take a ready revision of a requirements file in."),
     ("status", "Show the revisions that wait for an intake."),
+    ("propose", "Write a draft spec record."),
+    ("accept", "Accept draft spec records into the spec store."),
+    ("reject", "Reject a draft spec record, its number kept."),
+    ("statements", "Print the statements in force as JSON."),
+    ("render", "Write SPEC.md from the spec store, or check the store."),
     ("doctor", "Check the tool and what it needs."),
     ("describe", "Print what the suite reads of the tool."),
     ("install-cli", "Place the tool's command on PATH."),
@@ -43,8 +54,10 @@ NAMES = tuple(name for name, _ in VERBS)
 EXITS = (
     "exit codes:",
     "  0  done (warnings pass)",
-    "  1  lint: a finding refused; intake: refused; doctor: a check failed",
-    "  2  usage: an unknown verb or option",
+    "  1  lint: a finding refused; intake, accept, reject: refused; render --check: a",
+    "     problem; doctor: a check failed",
+    "  2  usage: an unknown verb or option; no checkout or no spec store; the wrong",
+    "     checkout or branch; a held lock; a store the lint refuses before a write",
     "  3  a check that could not be read, and none failed",
 )
 
@@ -82,6 +95,50 @@ DETAIL = {
         "0 whatever it finds; --json prints one agentik.spec.status-check/1 object. Without",
         "--check it exits 2.",
     ),
+    "propose": (
+        "usage: agentik spec propose --title T --area A [--adr N] [--repo DIR]",
+        "       agentik spec propose --renumber N [--repo DIR]",
+        "",
+        "Writes a draft spec record spec/proposed/NNNN-<slug>.md under the next number,",
+        "1 past the highest of spec/, spec/proposed/ and the log, with one placeholder",
+        "line under ## Statements to replace. Where the checkout holds no spec store it",
+        "makes one: SPEC.md and the merge line of spec/log.jsonl in .gitattributes; a",
+        "checkout whose ledger folder holds records is refused, for a later adopt.",
+        "--renumber N gives draft N the next number, its statement ids with it. It runs",
+        "in any checkout, under the store's lock.",
+    ),
+    "accept": (
+        "usage: agentik spec accept N [N ...] --source S [--repo DIR]",
+        "       agentik spec accept N [N ...] --preview [--repo DIR]",
+        "",
+        "Accepts drafts N, all or none, each checked against the state the ones before",
+        "it leave: the records move to spec/ with date, source and status, the log gains",
+        "one accept line each, and SPEC.md is rendered. It runs only in the main working",
+        "tree on the branch SPEC.md names (branch:, main by default), under the lock,",
+        "after the lint. --preview prints the batch, its warnings and the diff of SPEC.md",
+        "and writes nothing. Exit 1: a refused batch, every refusal in one message.",
+    ),
+    "reject": (
+        "usage: agentik spec reject N --reason R [--repo DIR]",
+        "",
+        "Freezes draft N as rejected in spec/ with one reject line whose source is R; its",
+        "number stays taken. Main working tree only, under the lock, after the lint.",
+        "Exit 1: a refused draft.",
+    ),
+    "statements": (
+        "usage: agentik spec statements --json [--all] [--repo DIR]",
+        "",
+        "Prints one agentik.spec.statements/1 object: the statements in force, by id;",
+        "--all adds each removed statement with what removed it and how. A checkout with",
+        "no spec store answers empty lists. It writes nothing; without --json it exits 2.",
+    ),
+    "render": (
+        "usage: agentik spec render [--check] [--repo DIR]",
+        "",
+        "Writes SPEC.md from the spec store under the lock, after the lint, or says it is",
+        "current. --check runs the lint whole, prints one line a problem and writes",
+        "nothing; exit 1 with a problem.",
+    ),
     "doctor": (
         "usage: agentik spec doctor [--json]",
         "",
@@ -108,7 +165,8 @@ DETAIL = {
 
 def top_help():
     lines = [
-        "%s %s: checks a requirements file's form and takes a ready revision in"
+        "%s %s: checks a requirements file's form, takes a ready revision in and keeps "
+        "the spec store"
         % (TOOL, VERSION),
         "",
         "usage: %s <verb> [options]" % SHOWN,
@@ -218,7 +276,18 @@ def cmd_install_cli(t, rest):
     return agentik_install.install_cli(prefix, force=force, takes_force=True)
 
 
+def cmd_store(verb):
+    def run(t, rest):
+        from . import store
+        t.flush()
+        return store.main(verb, rest, out=t.out.raw, err=t.err.raw)
+    return run
+
+
 COMMANDS = {"lint": cmd_lint, "intake": cmd_intake, "status": cmd_status,
+            "propose": cmd_store("propose"), "accept": cmd_store("accept"),
+            "reject": cmd_store("reject"), "statements": cmd_store("statements"),
+            "render": cmd_store("render"),
             "doctor": cmd_doctor, "describe": cmd_describe,
             "install-cli": cmd_install_cli}
 

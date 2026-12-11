@@ -1,0 +1,1080 @@
+"""The spec store and its verbs: `propose`, `accept`, `reject`, `render` and `statements`.
+
+The store is at the top of the git working tree the working folder stands in, or of the
+folder `--repo DIR` names: `SPEC.md` (generated, its front matter `format: spec/1`),
+`spec/NNNN-<slug>.md` (a record, frozen at its acceptance), `spec/proposed/` (drafts) and
+`spec/log.jsonl`. This module holds the place, the lock, the whole-or-none writer, the
+main-tree guard and the verbs; `record` parses one record and `speclog` folds the store. It
+starts no process but git and the records resolver's git, and opens no file of the ledger
+tool. Its bytes leave through reqlint's `write`, as `intake`'s do. Standard library, 3.9.
+"""
+
+import contextlib
+import datetime
+import difflib
+import fcntl
+import json
+import os
+import re
+import subprocess
+import tempfile
+import time
+
+import reqlint
+
+from . import record as rec
+from . import speclog
+from .record import ident_key
+
+SCHEMA = "agentik.spec.statements/1"
+FORMAT = "spec/1"
+VIEW = speclog.VIEW
+FOLDER = "spec"
+DRAFTS = speclog.PROPOSED
+LOG = speclog.LOG
+BRANCH = "main"
+LOCK = "agentik-spec.lock"
+LOCK_WAIT = 10.0
+LOCK_WAIT_VARIABLE = "AGENTIK_SPEC_LOCK_WAIT"
+DATE_VARIABLE = "AGENTIK_SPEC_DATE"
+GIT_TIMEOUT = 10
+TEMP_PREFIX = ".spec-"
+SLUG_MAX = 40
+GATES = os.path.join(".claude", "edit-gates")
+GATE_LINES = (VIEW, "%s/%s" % (FOLDER, LOG), "%s/[0-9]*.md" % FOLDER)
+GATE_EXEMPT = frozenset({"tests", "testdata", "fixtures"})
+GATES_HEAD = ("# The edit gates: an edit tool or a shell write to a file below is refused;\n"
+              "# one line a path or pattern, relative to this checkout's top.\n")
+ATTRIBUTES = ".gitattributes"
+MERGE_LINE = "spec/log.jsonl merge=union"
+# The ledger tool's folder at a checkout's top. Until `adopt` exists, a first `propose` is
+# refused where it holds a record file; this is the one place the name is written.
+LEDGER_FOLDER = "decisions"
+PLACEHOLDER = ("Replace this line with one line a statement, `- %d.1 sentence` holding one "
+               "RFC 2119 keyword, closed by `(rewords A.B)` or `(replaces A.B)` where it "
+               "takes another's place, or `- retires A.B`, closed by `(unbuilt)` where A.B "
+               "was never built.")
+PLACEHOLDER_ANY = re.compile(r"^%s\Z" % re.escape(PLACEHOLDER).replace(r"%d", r"[1-9][0-9]*"))
+LEADING = re.compile(r"^([0-9]+)")
+DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
+FIRST_VIEW = "---\nformat: %s\n---\n" % FORMAT
+LOCAL_ENV = ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
+             "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE",
+             "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE",
+             "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX",
+             "GIT_INTERNAL_SUPER_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR")
+
+
+class Refusal(Exception):
+    """One line on stderr; exit 2, or `exit` where it is given."""
+
+    def __init__(self, message, code="usage", exit=2):
+        Exception.__init__(self, message)
+        self.message, self.code, self.exit = message, code, exit
+
+
+# The environment the verbs read, set by `main`
+_ENV = os.environ
+
+
+def shown(text):
+    return reqlint.shown(text, None)
+
+
+def today():
+    value = _ENV.get(DATE_VARIABLE)
+    if value is None:
+        return datetime.date.today().isoformat()
+    if not rec._is_date(value) or not DATE.match(value):
+        raise Refusal("%s is not a date of the form YYYY-MM-DD" % DATE_VARIABLE)
+    return value
+
+
+# Git
+
+
+def _git_env():
+    return {k: v for k, v in _ENV.items()
+            if k not in LOCAL_ENV and not k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))}
+
+
+def git(folder, *args):
+    """(exit, stdout less its last newline) of git in `folder`, bounded at GIT_TIMEOUT s;
+    a Refusal when git is absent or does not answer in time."""
+    try:
+        p = subprocess.run(["git", "--no-replace-objects", "-C", folder] + list(args),
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, env=_git_env(), timeout=GIT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise Refusal("git did not answer within %d s in %s" % (GIT_TIMEOUT, shown(folder)),
+                      "no_checkout")
+    except OSError as exc:
+        raise Refusal("git cannot run (%s)" % (exc.strerror or exc), "no_checkout")
+    out = os.fsdecode(p.stdout)
+    return p.returncode, out[:-1] if out.endswith("\n") else out
+
+
+class Store:
+    """The place of a store: `top`, `spec` (the folder), `view`, `drafts`, `log`, and the
+    checkout's `git_dir` and `common_dir`, each absolute."""
+
+    def __init__(self, top, git_dir, common_dir):
+        self.top, self.git_dir, self.common_dir = top, git_dir, common_dir
+        self.spec = os.path.join(top, FOLDER)
+        self.view = os.path.join(top, VIEW)
+        self.drafts = os.path.join(self.spec, DRAFTS)
+        self.log = os.path.join(self.spec, LOG)
+
+    def rel(self, path):
+        """`path` relative to the top, for a message."""
+        return shown(os.path.relpath(path, self.top))
+
+    def exists(self):
+        """True where `SPEC.md` holds `format: spec/1`; False where there is no `SPEC.md`;
+        a Refusal for a `SPEC.md` of another form or a `spec` that is no folder."""
+        if os.path.lexists(self.spec) and not os.path.isdir(self.spec):
+            raise Refusal("%s is no folder, so it holds no spec store" % self.rel(self.spec),
+                          "bad_store")
+        if not os.path.lexists(self.view):
+            return False
+        text = read_text(self.view, "bad_store")
+        if front_value(text, "format") != FORMAT:
+            raise Refusal("%s is not a spec store's view: its front matter does not say "
+                          "`format: %s`" % (self.rel(self.view), FORMAT), "bad_store")
+        return True
+
+    def needed(self, verb):
+        """A Refusal naming `agentik spec propose` where there is no store."""
+        if not self.exists():
+            raise Refusal("%s: the checkout at %s holds no spec store (no %s); `agentik spec "
+                          "propose` makes one" % (verb, shown(self.top), VIEW), "no_store")
+
+
+def place(repo):
+    """The `Store` of the checkout `repo` (or the working folder) stands in."""
+    folder = os.path.abspath(repo if repo is not None else os.getcwd())
+    if not os.path.isdir(folder):
+        raise Refusal("%s is no folder" % shown(folder), "no_checkout")
+    code, said = git(folder, "rev-parse", "--show-toplevel", "--git-dir", "--git-common-dir")
+    lines = said.split("\n")
+    if code != 0 or len(lines) != 3 or not lines[0]:
+        raise Refusal("%s is in no git working tree, so it holds no spec store"
+                      % shown(folder), "no_checkout")
+    top = os.path.realpath(lines[0])
+    return Store(top, os.path.realpath(os.path.join(folder, lines[1])),
+                 os.path.realpath(os.path.join(folder, lines[2])))
+
+
+def read_text(path, code="bad_store"):
+    try:
+        with open(path, "rb") as handle:
+            return handle.read().decode("utf-8")
+    except OSError as exc:
+        raise Refusal("%s: unreadable (%s)" % (shown(path), exc.strerror or exc), code)
+    except UnicodeDecodeError as exc:
+        raise Refusal("%s: not UTF-8 (byte %d)" % (shown(path), exc.start + 1), code)
+
+
+def front_value(text, key):
+    """The value of the front matter's first `key:` line, its blanks trimmed; None when there
+    is none. A line ends at `\\n` alone."""
+    lines = [rec._bare(line) for line in rec._lines(text)]
+    if not lines or lines[0] != rec.FENCE:
+        return None
+    found = re.compile(r"^%s[ \t]*:(.*)$" % re.escape(key))
+    for raw in lines[1:]:
+        if raw == rec.FENCE:
+            return None
+        match = found.match(raw)
+        if match:
+            return match.group(1).strip(rec.BLANKS)
+    return None
+
+
+# The guard, the lock and the writer
+
+
+def main_tree_only(store, verb):
+    """A Refusal, in one sentence naming the checkout and the branch, unless the checkout is
+    the main working tree on the branch `SPEC.md`'s `branch:` names (`main` where absent)."""
+    code, head = git(store.top, "symbolic-ref", "-q", "HEAD")
+    branch = head.strip() if code == 0 and head.strip() else None
+    if branch and branch.startswith("refs/heads/"):
+        branch = branch[len("refs/heads/"):]
+    linked = store.git_dir != store.common_dir
+    want = front_value(read_text(store.view), "branch") or BRANCH
+    if linked or branch != want:
+        raise Refusal("%s: this checkout is %s %s, and %s runs only in the main working tree "
+                      "on branch %s; nothing written" % (
+                          verb, "a linked worktree" if linked else "the main working tree",
+                          "on branch %s" % shown(branch) if branch else "with a detached HEAD",
+                          verb, shown(want)), "wrong_checkout")
+
+
+def _wait():
+    value = _ENV.get(LOCK_WAIT_VARIABLE)
+    try:
+        return max(0.0, float(value)) if value is not None else LOCK_WAIT
+    except ValueError:
+        return LOCK_WAIT
+
+
+def _running(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _own_inode(fd, path):
+    try:
+        return os.fstat(fd).st_ino == os.stat(path).st_ino
+    except OSError:
+        return False
+
+
+def _holder(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return int(text) if text.isdigit() and len(text) <= 9 and int(text) > 0 else None
+
+
+@contextlib.contextmanager
+def held(store, verb, err):
+    """The lock file `agentik-spec.lock` in the checkout's common git folder under an
+    `flock`, the holder's pid in it, removed on exit while it is still this holder's. A live
+    holder is waited on, then refused naming its pid; a dead holder's pid gets one line."""
+    path = os.path.join(store.common_dir, LOCK)
+    wait = _wait()
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
+        except OSError as exc:
+            raise Refusal("%s: the lock %s cannot be made (%s); nothing written"
+                          % (verb, shown(path), exc.strerror or exc), "locked")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            locked = True
+        except BlockingIOError:
+            locked = False
+        if locked:
+            if _own_inode(fd, path):
+                break
+            os.close(fd)
+            continue
+        os.close(fd)
+        if time.monotonic() >= deadline:
+            raise Refusal("%s: the spec store's lock %s is held by pid %s; waited %.1f s; "
+                          "nothing written" % (verb, LOCK, _holder(path) or "unknown", wait),
+                          "locked")
+        time.sleep(0.05)
+    try:
+        pid = _holder(path)
+        if pid is not None and not _running(pid):
+            reqlint.write(err, "%s: took over %s from dead pid %d\n" % (verb, LOCK, pid))
+        os.ftruncate(fd, 0)
+        os.write(fd, ("%d\n" % os.getpid()).encode("ascii"))
+        yield
+    finally:
+        try:
+            if _own_inode(fd, path):
+                os.unlink(path)
+        except OSError:
+            pass
+        os.close(fd)
+
+
+def _mode(path):
+    try:
+        return os.stat(path).st_mode & 0o7777
+    except OSError:
+        umask = os.umask(0)
+        os.umask(umask)
+        return 0o666 & ~umask
+
+
+def commit_texts(texts):
+    """Write every `(path, text)` or none. Each text goes to a temp file `.spec-*` beside
+    its target first, then the temps replace their targets in order; on a failure the temps
+    go, each replaced file gets its bytes back (one that did not exist is removed), and a
+    Refusal names the file. A link is written through."""
+    targets, originals = [], []
+    for path, text in texts:
+        real = os.path.realpath(path)
+        try:
+            with open(real, "rb") as handle:
+                original = handle.read()
+        except FileNotFoundError:
+            original = None
+        except OSError as exc:
+            raise Refusal("%s: unreadable (%s); nothing written" % (shown(path), exc.strerror),
+                          "unwritable")
+        originals.append(original)
+        targets.append((path, real, text))
+    temps, replaced, current = [], [], None
+    try:
+        for path, real, text in targets:
+            current = path
+            fd, temp = tempfile.mkstemp(prefix=TEMP_PREFIX, dir=os.path.dirname(real))
+            temps.append(temp)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(text.encode("utf-8"))
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temp, _mode(real))
+        for (path, real, _text), temp in zip(targets, temps):
+            current = path
+            os.replace(temp, real)
+            replaced.append(real)
+    except OSError as exc:
+        for temp in temps:
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
+        for (_path, real, _text), original in zip(targets, originals):
+            if real not in replaced:
+                continue
+            try:
+                if original is None:
+                    os.unlink(real)
+                else:
+                    with open(real, "wb") as handle:
+                        handle.write(original)
+            except OSError:
+                pass
+        raise Refusal("%s: unwritable (%s); nothing written"
+                      % (shown(current), exc.strerror or exc), "unwritable")
+
+
+def _unlink(path, verb, err):
+    try:
+        os.remove(path)
+    except OSError as exc:
+        reqlint.write(err, "%s: warning: %s is still there (%s); delete it by hand\n"
+                      % (verb, shown(path), exc.strerror))
+
+
+def list_gates(store, verb, out, err):
+    """Name `SPEC.md`, `spec/log.jsonl` and `spec/[0-9]*.md` once each in the checkout's
+    `.claude/edit-gates`, every other line kept; one line on `out` when a line was added,
+    one warning on `err` when the list cannot be written. A checkout under a folder named
+    `tests`, `testdata` or `fixtures` is passed over."""
+    if GATE_EXEMPT & set(store.top.split(os.sep)):
+        return
+    gates = os.path.join(store.top, GATES)
+    try:
+        old = None
+        if os.path.lexists(gates):
+            with open(gates, "rb") as handle:
+                old = handle.read().decode("utf-8")
+        have = {line.strip() for line in old.split("\n")} if old is not None else set()
+        missing = [line for line in GATE_LINES if line not in have]
+        if not missing:
+            return
+        text = GATES_HEAD if old is None else (old if old.endswith("\n") or not old
+                                               else old + "\n")
+        os.makedirs(os.path.dirname(gates), exist_ok=True)
+        commit_texts([(gates, text + "".join(line + "\n" for line in missing))])
+    except (OSError, UnicodeDecodeError, Refusal) as exc:
+        reqlint.write(err, "%s: warning: the edit-gates list %s cannot be written (%s)\n"
+                      % (verb, store.rel(gates), getattr(exc, "message", None) or exc))
+        return
+    reqlint.write(out, "%s: %s now on the edit-gates list %s\n"
+                  % (verb, ", ".join(missing), store.rel(gates)))
+
+
+# Reading the store
+
+
+def problems(store, view=True):
+    """The lint's problems; I5 where `view`."""
+    return speclog.lint(store.spec, read_text(store.view) if view else None)
+
+
+def sound(store, verb, view=True):
+    found = problems(store, view)
+    if found:
+        raise Refusal("%s: %s; `agentik spec render --check` lists every problem; nothing "
+                      "written" % (verb, found[0]), "bad_store")
+
+
+def state_of(store, verb):
+    try:
+        return speclog.fold(store.spec)
+    except (speclog.Unreadable, rec.Malformed) as exc:
+        raise Refusal("%s: %s; `agentik spec render --check` lists every problem"
+                      % (verb, exc), "bad_store")
+
+
+def _leading(name):
+    digits = LEADING.match(name).group(1)
+    short = digits.lstrip("0") or "0"
+    return int(short) if len(short) <= rec.MAX_DIGITS else None
+
+
+def next_number(store):
+    """1 past the highest number taken: the leading number of each file in `spec/` and
+    `spec/proposed/` and each `spec` of the log."""
+    numbers = []
+    for folder in (store.spec, store.drafts):
+        for name in os.listdir(folder) if os.path.isdir(folder) else ():
+            if LEADING.match(name):
+                number = _leading(name)
+                if number is None:
+                    raise Refusal("propose: %s's leading number has more than %d digits; "
+                                  "nothing written" % (shown(os.path.join(folder, name)),
+                                                       rec.MAX_DIGITS), "bad_store")
+                numbers.append(number)
+    try:
+        numbers += [event["spec"] for event in speclog.read(store.log)]
+    except speclog.Unreadable as exc:
+        raise Refusal("propose: %s; `agentik spec render --check` lints the store; nothing "
+                      "written" % exc, "bad_store")
+    found = max(numbers, default=0) + 1
+    if found > speclog.MAX_NUMBER:
+        raise Refusal("propose: every number of %d digits is taken; nothing written"
+                      % rec.MAX_DIGITS, "bad_store")
+    return found
+
+
+def draft_of(store, number, verb):
+    """The path of draft `number` in `spec/proposed/`, by its leading number; None where
+    there is none; a Refusal where there are several."""
+    found = []
+    if os.path.isdir(store.drafts):
+        for name in sorted(os.listdir(store.drafts)):
+            path = os.path.join(store.drafts, name)
+            if speclog.RECORD_FILE.match(name) and _leading(name) == number \
+                    and os.path.isfile(path):
+                found.append(path)
+    if len(found) > 1:
+        raise Refusal("%s: %d drafts hold spec record %d (%s); nothing written" % (
+            verb, len(found), number, ", ".join(store.rel(f) for f in found)), "bad_store")
+    return found[0] if found else None
+
+
+def unfilled(text):
+    """`text` without each line that is the skeleton's placeholder, for any number; None
+    where it holds none."""
+    lines = rec._lines(text)
+    kept = [line for line in lines if not PLACEHOLDER_ANY.match(rec._bare(line))]
+    return "".join(kept) if len(kept) < len(lines) else None
+
+
+def one_line(value, verb, flag):
+    found = " ".join((value or "").split())
+    if not found:
+        raise Refusal("%s: %s names it on one line; nothing written" % (verb, flag))
+    return found
+
+
+def slug(title):
+    """The title's runs of ASCII letters and digits, lower case, joined by `-`, cut to 40;
+    `draft` when none is left."""
+    found = "-".join(re.findall(r"[a-z0-9]+", title.lower()))
+    return found[:SLUG_MAX].strip("-") or "draft"
+
+
+def repo_name(store):
+    """The base name of the main checkout's folder, as the records resolver names it, else
+    the top's own."""
+    import agentik_records
+    try:
+        answer = agentik_records.resolve(store.top)
+    except agentik_records.NoRepo:
+        answer = {}
+    repo = answer.get("repo") or store.top
+    return os.path.basename(repo.rstrip(os.sep)) or repo
+
+
+def allocation_line(store, err):
+    """One stderr line where the records holder has a `requirements/` folder."""
+    import agentik_records
+    try:
+        holder = agentik_records.resolve(store.top).get("holder")
+    except agentik_records.NoRepo:
+        holder = None
+    if holder and os.path.isdir(os.path.join(holder, "requirements")):
+        reqlint.write(err, "accept: the allocation check is not built in this version; the "
+                      "batch is accepted without it\n")
+
+
+# propose
+
+
+def skeleton(number, title, area, date, adr=None):
+    keys = "spec: %d\ntitle: %s\nstatus: proposed\narea: %s\ndate: %s\n" % (
+        number, title, area, date)
+    if adr is not None:
+        keys += "adr: %d\n" % adr
+    return "---\n%s---\n# Spec record %d: %s\n\n## Statements\n%s\n" % (
+        keys, number, title, PLACEHOLDER % number)
+
+
+def ledger_refusal(store):
+    """Until `adopt` exists, a first `propose` is refused where the ledger folder at the
+    top holds a file `[0-9]*.md`; its listing alone is read."""
+    folder = os.path.join(store.top, LEDGER_FOLDER)
+    try:
+        names = os.listdir(folder) if os.path.isdir(folder) else ()
+    except OSError:
+        names = ()
+    if any(speclog.RECORD_FILE.match(name) for name in names):
+        raise Refusal("propose: the checkout at %s has a ledger with records, and a repo with "
+                      "a ledger gets its spec store by `agentik spec adopt`, which a later "
+                      "version has; nothing written" % shown(store.top), "has_ledger")
+
+
+def cmd_propose(store, opts, out, err):
+    if opts["renumber"] is not None:
+        if any(opts[k] is not None for k in ("title", "area", "adr")):
+            raise Refusal("propose: --renumber takes no --title, --area or --adr; nothing "
+                          "written")
+        store.needed("propose --renumber")
+        return _renumber(store, opts["renumber"], out, err)
+    if opts["title"] is None or opts["area"] is None:
+        raise Refusal("propose: a draft needs --title and --area; nothing written")
+    title = one_line(opts["title"], "propose", "--title")
+    area = one_line(opts["area"], "propose", "--area")
+    date = today()
+    first = not store.exists()
+    if first:
+        ledger_refusal(store)
+    made = []
+    with held(store, "propose", err):
+        first = not store.exists()
+        number = next_number(store)
+        draft = os.path.join(store.drafts, "%04d-%s.md" % (number, slug(title)))
+        texts = [(draft, skeleton(number, title, area, date, opts["adr"]))]
+        if first:
+            texts.append((store.view, speclog.live_view(FIRST_VIEW, speclog._fold({}, []))))
+            attributes = os.path.join(store.top, ATTRIBUTES)
+            old = read_text(attributes) if os.path.lexists(attributes) else ""
+            if MERGE_LINE not in (line.strip() for line in old.split("\n")):
+                if old and not old.endswith("\n"):
+                    old += "\n"
+                texts.append((attributes, old + MERGE_LINE + "\n"))
+        for folder in (store.spec, store.drafts):
+            if not os.path.isdir(folder):
+                os.mkdir(folder)
+                made.append(folder)
+        try:
+            commit_texts(texts)
+        except Refusal:
+            for folder in reversed(made):
+                try:
+                    os.rmdir(folder)
+                except OSError:
+                    pass
+            raise
+    if first:
+        reqlint.write(out, "propose: made the spec store at %s: %s, %s/ and the merge line "
+                      "in %s\n" % (shown(store.top), VIEW, FOLDER, ATTRIBUTES))
+    reqlint.write(out, "propose: wrote %s, draft spec record %d; its number is provisional "
+                  "until accept or reject logs it\n" % (store.rel(draft), number))
+    return 0
+
+
+def _renumber(store, number, out, err):
+    verb = "propose --renumber"
+    with held(store, "propose", err):
+        draft = draft_of(store, number, verb)
+        if draft is None:
+            raise Refusal("%s: no draft spec record %d is in %s/%s/; nothing written"
+                          % (verb, number, FOLDER, DRAFTS), "no_draft")
+        text = read_text(draft)
+        if _holds_coverage(text):
+            raise Refusal("%s: draft spec record %d holds a `## %s` section, which only "
+                          "`agentik spec adopt` writes; nothing written"
+                          % (verb, number, rec.COVERAGE))
+        key = front_value(text, "spec")
+        if key is None or not rec.NUMBER.match(key) or int(key) != number:
+            raise Refusal("%s: the draft %s holds `spec: %s`, and its name holds spec record "
+                          "%d; make them agree first; nothing written"
+                          % (verb, store.rel(draft), shown((key or "")[:40]), number))
+        new = next_number(store)
+        name = os.path.basename(draft)
+        moved = os.path.join(store.drafts, "%04d%s" % (new, name[len(
+            LEADING.match(name).group(1)):]))
+        commit_texts([(moved, renumbered(text, number, new))])
+        _unlink(draft, "propose", err)
+    reqlint.write(out, "propose: draft spec record %d is now spec record %d, at %s\n"
+                  % (number, new, store.rel(moved)))
+    return 0
+
+
+def _holds_coverage(text):
+    fenced = False
+    for line in rec._lines(text):
+        bare = rec._bare(line)
+        if rec.CODE_FENCE.match(bare):
+            fenced = not fenced
+        elif not fenced:
+            match = rec.HEADING.match(bare)
+            if match and match.group(1) == rec.COVERAGE:
+                return True
+    return False
+
+
+def renumbered(text, old, new):
+    """`text` with `spec: old` as `spec: new`, the heading `# Spec record old:` as
+    `# Spec record new:`, each `- old.K` of `## Statements` as `- new.K` and the placeholder's
+    number; every other byte kept, a parenthetical naming another record's statement among
+    them."""
+    lines = rec._lines(text)
+    key = re.compile(r"^spec:[ \t]*%d[ \t]*(\r?\n)?$" % old)
+    heading = "# Spec record %d:" % old
+    added = re.compile(r"^- %d\.([1-9][0-9]*)(?=[ \t])" % old)
+    fence, statements, titled = 0, False, False
+    hint = PLACEHOLDER % old
+    for index, line in enumerate(lines):
+        bare = line.rstrip("\r\n")
+        if fence < 2:
+            fence += bare == rec.FENCE
+            if key.match(line):
+                lines[index] = "spec: %d%s" % (new, line[len(bare):])
+            continue
+        if not titled and line.strip():
+            titled = True
+            if line.startswith(heading):
+                lines[index] = "# Spec record %d:%s" % (new, line[len(heading):])
+                continue
+        if rec.HEADING.match(bare):
+            statements = bare.strip() == "## " + rec.STATEMENTS
+        elif statements and added.match(line):
+            lines[index] = added.sub(lambda m: "- %d.%s" % (new, m.group(1)), line)
+        elif statements and bare == hint:
+            lines[index] = PLACEHOLDER % new + line[len(bare):]
+    return "".join(lines)
+
+
+# accept
+
+
+def named_twice(numbers):
+    return ["Spec record %d is named twice in the batch." % n for n in dict.fromkeys(numbers)
+            if numbers.count(n) > 1]
+
+
+class Batch:
+    """The drafts `numbers` checked in turn, each against the state the ones before it
+    leave. `items` [(number, draft path, text, Record)]; `before` and `after` the states;
+    `refusals` one sentence each."""
+
+    def __init__(self, store, numbers, date):
+        self.items, self.refusals = [], named_twice(numbers)
+        self.before = self.after = state = state_of(store, "accept")
+        if self.refusals:
+            return
+        records, events = dict(state.records), list(state.events)
+        for number in numbers:
+            draft = draft_of(store, number, "accept")
+            if draft is None:
+                self.refusals.append(
+                    "Spec record %d is in the log already." % number if number in state.logged
+                    else "Spec record %d's number is held already by a file in spec/." % number
+                    if number in state.records else "No draft spec record %d is in %s/%s/."
+                    % (number, FOLDER, DRAFTS))
+                continue
+            try:
+                text = read_text(draft)
+            except Refusal as exc:
+                self.refusals.append("Spec record %d: %s." % (number, exc.message))
+                continue
+            name = os.path.basename(draft)
+            if unfilled(text) is not None:
+                self.refusals.append("Spec record %d still holds the skeleton's placeholder "
+                                     "line; replace it with its statements." % number)
+                continue
+            try:
+                parsed = rec.parse(text)
+            except rec.Malformed as exc:
+                self.refusals.append("Spec record %d: %s." % (number,
+                                                             exc.at(store.rel(draft))))
+                continue
+            if parsed.number != number or not name.startswith("%04d-" % number):
+                self.refusals.append("The draft %s must hold spec record %d and be named "
+                                     "%04d-<slug>.md." % (store.rel(draft), number, number))
+                continue
+            found = speclog.check_accept(state, parsed, batch=set(numbers))
+            if found:
+                self.refusals += found
+                continue
+            records[number] = parsed
+            events.append(speclog.record("accept", parsed, text, date))
+            state = speclog._fold(records, events)
+            self.items.append((number, draft, text, parsed))
+        self.after = state
+
+
+def with_keys(text, date, source):
+    """`text` with `date` set and `source` set after it, a `source` it lacks added on the
+    line after `date`; every other byte kept."""
+    lines = rec._lines(text)
+    close = next(i for i in range(1, len(lines)) if rec._bare(lines[i]) == rec.FENCE)
+
+    def ending(line):
+        return line[len(line.rstrip("\r\n")):] or "\n"
+    at = {}
+    for index in range(1, close):
+        match = rec.KEY.match(rec._bare(lines[index]))
+        if match:
+            at.setdefault(match.group(1), index)
+    lines[at["date"]] = "date: %s%s" % (date, ending(lines[at["date"]]))
+    if "source" in at:
+        lines[at["source"]] = "source: %s%s" % (source, ending(lines[at["source"]]))
+    else:
+        lines.insert(at["date"] + 1, "source: %s%s" % (source, ending(lines[at["date"]])))
+    return "".join(lines)
+
+
+def log_text(store, events):
+    old = read_text(store.log) if os.path.exists(store.log) else ""
+    if old and not old.endswith("\n"):
+        old += "\n"
+    return old + "".join(speclog.line(event) + "\n" for event in events)
+
+
+def accepted_texts(store, batch, source, date):
+    """Every (path, text) the acceptance of `batch` writes, in order: the records, the
+    earlier records it leaves superseded, the log, then `SPEC.md` where it changes."""
+    state, texts, events = batch.after, [], []
+    for number, draft, text, _parsed in batch.items:
+        moved = rec.with_status(with_keys(text, date, source), state.status(number))
+        texts.append((os.path.join(store.spec, os.path.basename(draft)), moved))
+        events.append(speclog.record("accept", rec.parse(moved), moved, date, source))
+    for name, data, parsed in speclog._files(store.spec):
+        number = getattr(parsed, "number", None)
+        if number in batch.before.logged and parsed.status == "accepted" and \
+                state.status(number) == "superseded":
+            texts.append((os.path.join(store.spec, name),
+                          rec.with_status(data.decode("utf-8"), "superseded")))
+    texts.append((store.log, log_text(store, events)))
+    old = read_text(store.view)
+    view = speclog.live_view(old, state)
+    if view != old:
+        texts.append((store.view, view))
+    return texts
+
+
+def _removal(kind, by, number):
+    return {"rewords": "reworded as %s" % by, "replaces": "replaced by %s" % by,
+            "unbuilt": "retired by spec record %d, unbuilt" % number}.get(
+                kind, "retired by spec record %d" % number)
+
+
+def recorded(batch):
+    lines = ["Recorded: %s.\n" % ", ".join("spec record %d" % item[0] for item in batch.items)]
+    for _number, _draft, _text, parsed in batch.items:
+        lines += ["  %s added: %s\n" % item for item in parsed.adds.items()]
+        lines += ["  %s removed: %s\n" % (old, _removal(kind, by, parsed.number))
+                  for old, (kind, by) in parsed.removes.items()]
+    return "".join(lines)
+
+
+def warnings_of(batch):
+    return ["accept: warning: statement %s: %s\n" % (ident, warning)
+            for _n, _d, _t, parsed in batch.items for ident, sentence in parsed.adds.items()
+            for warning in rec.precise(sentence)[1]]
+
+
+def batch_text(store, batch):
+    items = batch.items
+    count = sum(len(parsed.adds) for _, _, _, parsed in items)
+    lines = ["Accept: %d spec record%s, %d statement%s.\n" % (
+        len(items), "" if len(items) == 1 else "s", count, "" if count == 1 else "s")]
+    wide = max([len(ident) for item in items for ident in item[3].adds] or [0])
+    for number, _draft, _text, parsed in items:
+        lines.append("spec record %d %s (%s)\n" % (number, parsed.title, parsed.area))
+        for ident, sentence in parsed.adds.items():
+            notes = rec.precise(sentence)[1]
+            lines.append("  %-*s %s%s\n" % (wide, ident, sentence,
+                                            "  [%s]" % "; ".join(notes) if notes else ""))
+        removals = ["%s %s%s" % ("retires" if kind == "unbuilt" else kind, old,
+                                 " (unbuilt)" if kind == "unbuilt" else "")
+                    for old, (kind, _by) in parsed.removes.items()]
+        if removals:
+            lines.append("  %s\n" % "; ".join(removals))
+    old = read_text(store.view)
+    new = speclog.live_view(old, batch.after)
+    if new == old:
+        lines.append("%s: no change\n" % VIEW)
+    else:
+        lines += [line if line.endswith("\n") else line + "\n" for line in
+                  difflib.unified_diff(rec._lines(old), rec._lines(new), VIEW,
+                                       VIEW + " (after)")]
+    return "".join(lines)
+
+
+def cmd_accept(store, opts, out, err):
+    numbers = opts["numbers"]
+    if opts["preview"] and opts["source"] is not None:
+        raise Refusal("accept: --preview writes nothing, so it takes no --source")
+    if not opts["preview"] and opts["source"] is None:
+        raise Refusal("accept: name who accepted with --source, or print the batch with "
+                      "--preview; nothing written")
+    if not numbers:
+        raise Refusal("accept: name one or more draft numbers; nothing written")
+    store.needed("accept")
+    date = today()
+    if opts["preview"]:
+        sound(store, "accept")
+        batch = Batch(store, numbers, date)
+        if batch.refusals:
+            raise Refusal("accept: %s Nothing written." % " ".join(batch.refusals),
+                          "refused", exit=1)
+        reqlint.write(out, batch_text(store, batch))
+        return 0
+    source = one_line(opts["source"], "accept", "--source")
+    main_tree_only(store, "accept")
+    with held(store, "accept", err):
+        sound(store, "accept")
+        batch = Batch(store, numbers, date)
+        if batch.refusals:
+            raise Refusal("accept: %s Nothing written." % " ".join(batch.refusals),
+                          "refused", exit=1)
+        allocation_line(store, err)
+        commit_texts(accepted_texts(store, batch, source, date))
+        for _number, draft, _text, _parsed in batch.items:
+            _unlink(draft, "accept", err)
+    reqlint.write(out, recorded(batch))
+    reqlint.write(err, "".join(warnings_of(batch)))
+    list_gates(store, "accept", out, err)
+    return 0
+
+
+# reject
+
+
+def cmd_reject(store, opts, out, err):
+    numbers = opts["numbers"]
+    if len(numbers) != 1:
+        raise Refusal("reject: name one draft number; nothing written")
+    if opts["reason"] is None:
+        raise Refusal("reject: say why with --reason; nothing written")
+    reason = one_line(opts["reason"], "reject", "--reason")
+    number = numbers[0]
+    store.needed("reject")
+    main_tree_only(store, "reject")
+    date = today()
+    with held(store, "reject", err):
+        sound(store, "reject")
+        state = state_of(store, "reject")
+        draft = draft_of(store, number, "reject")
+        if draft is None:
+            raise Refusal("reject: %s Nothing written." % (
+                "Spec record %d is in the log already." % number if number in state.logged
+                else "No draft spec record %d is in %s/%s/." % (number, FOLDER, DRAFTS)),
+                "refused", exit=1)
+        text = read_text(draft)
+        if _holds_coverage(text):
+            raise Refusal("reject: Spec record %d holds a `## %s` section, which only "
+                          "`agentik spec adopt` writes. Nothing written."
+                          % (number, rec.COVERAGE), "refused", exit=1)
+        try:
+            parsed = rec.parse(text)
+        except rec.Malformed as exc:
+            text = unfilled(text)
+            try:
+                parsed = rec.parse(text) if text is not None else None
+            except rec.Malformed:
+                parsed = None
+            if parsed is None:
+                raise Refusal("reject: Spec record %d: %s. Nothing written."
+                              % (number, exc.at(store.rel(draft))), "refused", exit=1)
+        if parsed.number != number or not os.path.basename(draft).startswith("%04d-" % number):
+            raise Refusal("reject: The draft %s must hold spec record %d and be named "
+                          "%04d-<slug>.md. Nothing written."
+                          % (store.rel(draft), number, number), "refused", exit=1)
+        if number in state.logged:
+            raise Refusal("reject: Spec record %d is in the log already. Nothing written."
+                          % number, "refused", exit=1)
+        if number in state.records:
+            raise Refusal("reject: Spec record %d's number is held already by a file in spec/. "
+                          "Nothing written." % number, "refused", exit=1)
+        moved = rec.with_status(text, "rejected")
+        event = speclog.record("reject", parsed, moved, date, source=reason)
+        records = dict(state.records)
+        records[number] = rec.parse(moved)
+        after = speclog._fold(records, list(state.events) + [event])
+        target = os.path.join(store.spec, os.path.basename(draft))
+        texts = [(target, moved), (store.log, log_text(store, [event]))]
+        old = read_text(store.view)
+        view = speclog.live_view(old, after)
+        if view != old:
+            texts.append((store.view, view))
+        commit_texts(texts)
+        _unlink(draft, "reject", err)
+    reqlint.write(out, "reject: spec record %d %s is rejected, at %s; its number stays taken\n"
+                  % (number, parsed.title, store.rel(target)))
+    list_gates(store, "reject", out, err)
+    return 0
+
+
+# render
+
+
+def cmd_render(store, opts, out, err):
+    store.needed("render")
+    if opts["check"]:
+        found = problems(store)
+        if found:
+            reqlint.write(out, "".join(problem + "\n" for problem in found))
+            reqlint.write(err, "render: %d problem%s\n" % (len(found),
+                                                          "" if len(found) == 1 else "s"))
+            return 1
+        return 0
+    with held(store, "render", err):
+        sound(store, "render", view=False)
+        state = state_of(store, "render")
+        old = read_text(store.view)
+        view = speclog.live_view(old, state)
+        if view != old:
+            commit_texts([(store.view, view)])
+            reqlint.write(out, "render: wrote %s\n" % VIEW)
+        else:
+            reqlint.write(out, "render: %s is current\n" % VIEW)
+    list_gates(store, "render", out, err)
+    return 0
+
+
+# statements
+
+
+def statements_answer(store, every):
+    """The `agentik.spec.statements/1` object of the store; empty lists where none."""
+    repo = repo_name(store)
+    answer = {"schema": SCHEMA, "ok": True, "tool": "spec", "repo": repo, "statements": []}
+    if every:
+        answer["removed"] = []
+    if not store.exists():
+        return answer
+    state = state_of(store, "statements")
+
+    def removed_by(record, ident, kind):
+        ops = [op for op in record.operations if op.adds == ident]
+        return [old for op in ops for old in op.removes if op.kind == kind]
+    for ident in sorted(state.live, key=ident_key):
+        sentence, number, area = state.live[ident]
+        record = state.records[number]
+        answer["statements"].append({
+            "repo": repo, "id": ident, "text": sentence, "record": number, "area": area,
+            "adr": record.adr, "rewords": removed_by(record, ident, "rewords"),
+            "replaces": removed_by(record, ident, "replaces")})
+    if every:
+        added = {}
+        for number in state.records:
+            if state.logged.get(number) and state.status(number) != "rejected":
+                for ident, sentence in state.records[number].adds.items():
+                    added[ident] = (sentence, number)
+        for ident in sorted(state.removed, key=_safe_key):
+            kind, by, number = state.removed[ident]
+            sentence, owner = added.get(ident, (None, None))
+            record = state.records.get(owner)
+            answer["removed"].append({
+                "repo": repo, "id": ident, "text": sentence, "record": owner,
+                "area": record.area if record else None, "adr": record.adr if record else None,
+                "by": {"record": number, "kind": kind, "statement": by}})
+    return answer
+
+
+def _safe_key(ident):
+    return ident_key(ident) if rec.IDENT.match(ident) else (0,)
+
+
+def cmd_statements(store, opts, out, err):
+    if not opts["json"]:
+        raise Refusal("statements: prints one JSON object alone; run `agentik spec statements "
+                      "--json`")
+    reqlint.write(out, json.dumps(statements_answer(store, opts["all"]), ensure_ascii=True)
+                  + "\n")
+    return 0
+
+
+# The command line
+
+
+OPTIONS = {
+    "propose": ({"--title": "title", "--area": "area", "--adr": "adr",
+                 "--renumber": "renumber", "--repo": "repo"}, {}, False),
+    "accept": ({"--source": "source", "--repo": "repo"}, {"--preview": "preview"}, True),
+    "reject": ({"--reason": "reason", "--repo": "repo"}, {}, True),
+    "render": ({"--repo": "repo"}, {"--check": "check"}, False),
+    "statements": ({"--repo": "repo"}, {"--json": "json", "--all": "all"}, False),
+}
+VERBS = {"propose": cmd_propose, "accept": cmd_accept, "reject": cmd_reject,
+         "render": cmd_render, "statements": cmd_statements}
+
+
+def parse_args(verb, argv):
+    valued, flags, takes_numbers = OPTIONS[verb]
+    opts = {name: None for name in valued.values()}
+    opts.update({name: False for name in flags.values()})
+    opts["numbers"] = []
+    words = list(argv)
+    while words:
+        word = words.pop(0)
+        name, value = word, None
+        if word.startswith("--") and "=" in word:
+            name, value = word.split("=", 1)
+        if name in valued:
+            key = valued[name]
+            if opts[key] is not None:
+                raise Refusal("%s: %s is given twice; agentik spec %s --help" % (verb, name, verb))
+            if value is None:
+                if not words:
+                    raise Refusal("%s: %s needs a value; agentik spec %s --help"
+                                  % (verb, name, verb))
+                value = words.pop(0)
+            opts[key] = value
+        elif name in flags and value is None:
+            if opts[flags[name]]:
+                raise Refusal("%s: %s is given twice; agentik spec %s --help" % (verb, name, verb))
+            opts[flags[name]] = True
+        elif word.startswith("-"):
+            raise Refusal("%s: no option `%s`; agentik spec %s --help"
+                          % (verb, reqlint.shown(word), verb))
+        elif takes_numbers and rec.NUMBER.match(word):
+            opts["numbers"].append(int(word))
+        else:
+            raise Refusal("%s: `%s` is not %s; agentik spec %s --help"
+                          % (verb, reqlint.shown(word), "a spec record number of at most 9 "
+                             "digits" if takes_numbers else "an option", verb))
+    for key in ("adr", "renumber"):
+        if opts.get(key) is not None:
+            if not rec.NUMBER.match(opts[key]):
+                raise Refusal("%s: --%s takes a number from 1 of at most 9 digits; nothing "
+                              "written" % (verb, key))
+            opts[key] = int(opts[key])
+    return opts
+
+
+def main(verb, argv, out, err, env=None):
+    """Run `verb` with `argv`; the exit code."""
+    global _ENV
+    _ENV = os.environ if env is None else env
+    opts = None
+    try:
+        opts = parse_args(verb, argv)
+        store = place(opts["repo"])
+        return VERBS[verb](store, opts, out, err)
+    except Refusal as exc:
+        if verb == "statements" and opts is not None and opts["json"]:
+            reqlint.write(out, json.dumps({
+                "schema": SCHEMA, "ok": False, "tool": "spec",
+                "error": {"code": exc.code, "message": exc.message,
+                          "remedy": "agentik spec render --check"
+                          if exc.code == "bad_store" else None}}, ensure_ascii=True) + "\n")
+        message = exc.message
+        if not message.startswith(verb + ":") and not message.startswith(verb + " "):
+            message = "%s: %s" % (verb, message)
+        reqlint.write(err, message + "\n")
+        return exc.exit
