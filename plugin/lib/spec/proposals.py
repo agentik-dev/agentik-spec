@@ -318,8 +318,11 @@ def parse_raise(argv):
     if not allocation.one_line(reason):
         raise Refusal("--reason takes text that collapses to %s" % TEXT_RULE)
     proposed = values.get("--proposed")
-    if proposed is not None and not allocation.one_line(proposed):
-        raise Refusal("--proposed takes a sentence of %s" % TEXT_RULE)
+    if proposed is not None:
+        if not allocation.one_line(proposed):
+            raise Refusal("--proposed takes a sentence of %s" % TEXT_RULE)
+        # stored as the lint reads a sentence, so its digest is the one the lint gives it
+        proposed = reqlint.normal(proposed)
     if kind in NAMING and not ids:
         raise Refusal("--kind %s names one or more ids: give --against <id>" % kind)
     if kind == "uncovered" and proposed is None:

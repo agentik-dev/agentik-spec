@@ -94,7 +94,9 @@ wait is never a refusal. No lock file is made. A log the reader refuses under th
 with nothing written, and a log the call made a moment before is removed again when it refuses
 or fails.
 An id given twice counts once. `--reason` is collapsed to one line: each of its lines trimmed of
-spaces, the empty ones dropped, the rest joined by one space. `--proposed` is checked by the
+spaces, the empty ones dropped, the rest joined by one space. `--proposed` is stored as the
+lint reads a sentence, each run of blanks made one space and the ends trimmed, so its digest is
+the one the lint gives the same sentence in a requirements file; it is checked by the
 lint's own reading of a requirement sentence, its five steps and its phrases; a finding the lint
 refuses refuses the record, and a warning is printed on stderr and the record is written. A
 proposed sentence names at most one id, since `taken` reads that id's text against it.

@@ -15,7 +15,8 @@ import subprocess
 import time
 from unittest import mock
 
-from tests.test_s2_intake import LAUNCHER, desk
+from tests.test_s2_intake import LAUNCHER, desk, module
+from tests.test_s4a_allocation_fixture import PROPOSALS
 from tests.test_s4a_allocation_write import Desk
 from tests.test_s4b_proposals_reader import props
 
@@ -379,3 +380,29 @@ class Numbered(Raise):
                          "requirements/desk/proposals.jsonl\n")
         self.assertEqual([(x["id"], "kind" in x) for x in self.records()],
                          [("P1", True), ("P2", True), ("P2", False), ("P3", True)])
+
+
+class Proposed(Raise):
+    def test_a_proposed_sentence_is_stored_as_the_lint_reads_it(self):
+        self.take(desk(1))
+        reqlint = module()
+        doc = reqlint.parse(desk(1).decode("utf-8"))
+        text = [x.text for x in doc.sentences() if x.id == "R1.4"][0]
+        given = "  " + text.replace(" shall ", "  shall\u00a0 ") + " \u00a0"
+        self.raised("--kind", "question", "--against", "R1.4", "--from", "a", "--reason", "b",
+                    "--proposed", given)
+        stored = self.records()[0]["proposed"]
+        self.assertEqual(stored, text)
+        in_file = reqlint.digests(doc)["ids"]["R1.4"]
+        self.assertEqual(reqlint.digest(stored), in_file)
+        with open(self.log, "rb") as fh:
+            taken = json.loads(fh.read().decode("utf-8").splitlines()[-1])["ids"]["R1.4"]
+        self.assertEqual(taken, in_file)
+
+    def test_the_fixtures_proposed_sentences_are_already_as_the_lint_reads_them(self):
+        reqlint = module()
+        lines = self.p.read_log(PROPOSALS, "loans")
+        self.assertTrue(lines)
+        for line in lines:
+            if line.get("proposed") is not None:
+                self.assertEqual(line["proposed"], reqlint.normal(line["proposed"]))
