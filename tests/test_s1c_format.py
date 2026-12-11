@@ -393,5 +393,126 @@ class TheOneFile(Lint):
         self.assertEqual(make("reqlint-sum").returncode, 0)
 
 
+INTERPRETERS = [sys.executable] + ([FLOOR] if os.access(FLOOR, os.X_OK)
+                                   and os.path.realpath(FLOOR) != os.path.realpath(sys.executable)
+                                   else [])
+
+
+def module():
+    """reqlint.py imported from beside the package."""
+    if os.path.dirname(REQLINT) not in sys.path:
+        sys.path.insert(0, os.path.dirname(REQLINT))
+    import reqlint
+    return reqlint
+
+
+class OneTextOneVerdict(Lint):
+    """The sentence is read on the digest's normal form; a piece's ends; the revision's bound."""
+
+    def test_two_texts_of_one_digest_get_one_verdict(self):
+        reqlint = module()
+        pairs = (
+            ("When x, while y, the q shall z.", "When x,  while y, the q shall z."),
+            ("When x, while y, the q shall z.", "When x,\twhile y, the q shall z."),
+            ("When x, while y, the q shall z.", "When x,\xa0while y, the q shall z."),
+            ("The q shall c.", "The q shall\tc."),
+            ("While a, when b, the q shall c.", " While a,\t when  b,  the q\xa0shall c. "),
+        )
+        for one, two in pairs:
+            with self.subTest(two=two):
+                self.assertEqual(reqlint.digest(one), reqlint.digest(two))
+                self.assertEqual(reqlint.read_sentence(one), reqlint.read_sentence(two))
+        self.assertEqual(reqlint.read_sentence(pairs[0][1])[0], "clause-order")
+        self.assertIsNone(reqlint.read_sentence(pairs[3][1]))
+
+    def test_a_piece_that_begins_or_ends_with_a_comma_or_space_is_refused(self):
+        reqlint = module()
+        for text in ("When x,, the q shall y.", "When ,x, the q shall y.", "When x ,, the q shall y.",
+                     "When x, ,the q shall y.", "The ,q shall y.", "When x, the q, shall y.",
+                     "The q shall , y."):
+            with self.subTest(text):
+                self.assertEqual(reqlint.read_sentence(text)[0], "pattern")
+        for text in ("When a check ends, fails or is cancelled, the q shall y.",
+                     "When 1,000 checks wait, the q shall y."):
+            self.assertIsNone(reqlint.read_sentence(text), text)
+
+    def test_a_revision_of_5000_digits_exits_alike_plain_and_json(self):
+        for exe in INTERPRETERS:
+            with self.subTest(exe):
+                runs = [self.run_argv([exe, REQLINT, "refused/revision-long.md"] + more)
+                        for more in ([], ["--json"])]
+                self.assertEqual([p.returncode for p in runs], [1, 1], [p.stderr for p in runs])
+                self.assertEqual([p.stderr for p in runs], [b"", b""])
+                self.assertEqual(json.loads(runs[1].stdout.decode())["findings"][0]["rule"],
+                                 "revision")
+
+    def test_a_log_revision_outside_1_to_999999999_is_unreadable(self):
+        reqlint = module()
+        with open(os.path.join(EXAMPLES, "queue.intake.jsonl"), encoding="utf-8") as fh:
+            good = json.loads(fh.readline())
+        for bad in (0, -1, 1000000000, "1", True, 1.0, None):
+            line = dict(good, revision=bad)
+            if bad is None:
+                del line["revision"]
+            text = json.dumps(good) + "\n" + json.dumps(line) + "\n"
+            with self.subTest(bad):
+                with self.assertRaises(reqlint.Usage) as caught:
+                    reqlint.read_history(text, "queue")
+                self.assertTrue(caught.exception.message.startswith("line 2 "),
+                                caught.exception.message)
+        self.assertEqual(len(reqlint.read_history(json.dumps(dict(good, revision=999999999)))), 1)
+        for exe in INTERPRETERS:
+            p = self.run_argv([exe, REQLINT, "usage/log-revision.md", "--history",
+                               "usage/log-revision.jsonl"])
+            self.assertEqual((p.returncode, p.stdout), (2, b""), (exe, p.stderr))
+            self.assertIn(b": line 2 ", p.stderr)
+
+
+class TheBytesWhateverTheLocale(Lint):
+    """Stdout and the stderr line are UTF-8 under any locale, through the program and the verb."""
+
+    def test_a_non_ascii_finding_and_error_line_are_the_utf8_runs_bytes(self):
+        latin = dict(self.env, LC_ALL="en_US.ISO8859-1", LANG="en_US.ISO8859-1")
+        ascii_ = dict(self.env, PYTHONIOENCODING="ascii")
+        for head in ([sys.executable, REQLINT], [LAUNCHER, "lint"]):
+            for words in (["refused/format-text.md"], ["usage/abs\xe9nt.md"]):
+                want = self.run_argv(head + words)
+                self.assertEqual(want.returncode, 1 if "refused" in words[0] else 2)
+                self.assertIn(("日本" if "refused" in words[0] else "\xe9")
+                              .encode("utf-8"), want.stdout + want.stderr)
+                for env in (latin, ascii_):
+                    with self.subTest(head=head[-1], words=words, env=sorted(env)):
+                        got = self.run_argv(head + words, env=env)
+                        self.assertEqual((got.returncode, got.stdout, got.stderr),
+                                         (want.returncode, want.stdout, want.stderr))
+
+
+class OneLongLine(Lint):
+    """No line is read in more than linear time: three crafted lines of 0.5 MB."""
+
+    def test_a_heading_a_quality_and_a_story_of_half_a_megabyte_each(self):
+        with open(os.path.join(FIXTURES, "pass", "queue.md"), encoding="utf-8") as fh:
+            base = fh.read()
+        quality = [ln for ln in base.split("\n") if ln.startswith("- Q1: ")][0]
+        story = [ln for ln in base.split("\n") if ln.startswith("As ")][0]
+        shapes = {
+            "heading": base.replace("## Problem\n\n", "## Problem\n\n# a%sb\n\n" % (" " * 500000)),
+            "quality": base.replace(quality, "- Q1: x%s%s." % (". Scale: " * 28000,
+                                                            ". Meter: " * 28000)),
+            "story": base.replace(story, "As a%s x." % (", I want " * 56000)),
+        }
+        for name, text in shapes.items():
+            path = os.path.join(self.tmp, name + ".md")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            self.assertGreater(len(text), 500000)
+            for exe in INTERPRETERS:
+                with self.subTest(name, exe=exe):
+                    p = subprocess.run([exe, REQLINT, path], env=self.env, timeout=5,
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE)
+                    self.assertIn(p.returncode, (0, 1, 2), p.stderr[-300:])
+
+
 if __name__ == "__main__":
     unittest.main()

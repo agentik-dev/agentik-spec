@@ -49,14 +49,12 @@ NAMED = ("goal", "non-goal", "group", "sentence", "quality")
 
 FRONT_LINE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$")
 KEY_VALUE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
-REVISION = re.compile(r"^%s$" % NUM)
-HEADING = re.compile(r"^(#{1,6})(?:[ \t]+(.*?))?[ \t]*$")
+REVISION = re.compile(r"^[1-9][0-9]{0,8}$")
+LAST_REVISION = 999999999
 ITEM = re.compile(r"^- ([^\s:]+):(?: (.*))?$")
 GROUP_HEAD = re.compile(r"^### ([^\s:]+):(?: (.*))?$")
 PRIORITY = re.compile(r"^Priority: (must|should|could)$")
-STORY = re.compile(r"^As (.+?), I want (.+?), so that (.+)\.$")
 EXAMPLE = re.compile(r"^Example for ([^\s:]+): (.*\S.*)$")
-QUALITY = re.compile(r"^(.+?)\. Scale: (.+?)\. Meter: (.+?)\. Must: (.+)\.$")
 TERM = re.compile(r"^- \*\*(.+?)\*\*: (.*)$")
 QUESTION = re.compile(r"^- (\?[^\s(]*) \(([^)]*)\): (.*)$")
 ANSWER = re.compile(r"^(taken|taken as (\S+)|answered: (.*)|declined: (.*))$")
@@ -126,6 +124,41 @@ def normal(text):
 
 def digest(text):
     return hashlib.sha256(normal(text).encode("utf-8")).hexdigest()
+
+
+# The heading, the story line and the quality are read by trimming and by splitting on their
+# fixed markers, so a line of any length is read in time linear in its length.
+
+def heading(line):
+    """(level, name) of a heading line, one to six `#` then white space or the end; else None."""
+    if not line.startswith("#"):
+        return None
+    level = len(line) - len(line.lstrip("#"))
+    rest = line[level:]
+    if level > 6 or rest[:1] not in ("", " ", "\t"):
+        return None
+    return level, rest.strip(" \t")
+
+
+def story_ok(line):
+    """Whether the line is `As <role>, I want <aim>, so that <benefit>.`, no part empty."""
+    if not line.startswith("As ") or not line.endswith(".") or len(line) < 4:
+        return False
+    role, want, rest = line[3:-1].partition(", I want ")
+    aim, so, benefit = rest.partition(", so that ")
+    return bool(want and so and role.strip() and aim.strip() and benefit.strip())
+
+
+def quality_parts(text):
+    """The four parts of `<name>. Scale: <unit>. Meter: <how>. Must: <threshold>.`, or None."""
+    if not text.endswith("."):
+        return None
+    name, scale, rest = text[:-1].partition(". Scale: ")
+    unit, meter, rest = rest.partition(". Meter: ")
+    how, must, threshold = rest.partition(". Must: ")
+    if not (scale and meter and must):
+        return None
+    return name, unit, how, threshold
 
 
 class Item:
@@ -220,9 +253,9 @@ def parse(text):
     section, order_at, group = None, -1, None
     for i in range(end + 1, len(lines)):
         n, line = i + 1, lines[i]
-        h = HEADING.match(line)
+        h = heading(line)
         if h:
-            level, name = len(h.group(1)), (h.group(2) or "")
+            level, name = h
             if level == 2:
                 group = _close(doc, group)
                 if name in SECTIONS:
@@ -301,7 +334,7 @@ def _front(doc, lines, end):
          "the key `%s` is not lower-case letters, digits and `-`, 32 at most"),
         ("title", lambda v: bool(v), "the title is empty%s"),
         ("revision", lambda v: bool(REVISION.match(v)),
-         "the revision `%s` is not a whole number of 1 or more"),
+         "the revision `%s` is not a whole number from 1 to 999999999"),
         ("status", lambda v: v in ("draft", "ready"), "the status `%s` is neither draft nor ready"),
     )
     for key, good, message in checks:
@@ -372,7 +405,7 @@ def _group_line(doc, group, line, n):
             doc.add(n, "group-line", "a story line after the sentences", group.id)
         else:
             group.story = n
-            if not STORY.match(line):
+            if not story_ok(line):
                 doc.add(n, "story", "the story line is not `As <role>, I want <aim>, so that "
                         "<benefit>.`", group.id)
     elif line.startswith("- "):
@@ -467,8 +500,8 @@ def _quality(doc, line, n):
     found = _listed(doc, line, n, "quality", "Qualities")
     if not found:
         return
-    m = QUALITY.match(found[1])
-    if not m or not all(part.strip() for part in m.groups()):
+    parts = quality_parts(found[1])
+    if not parts or not all(part.strip() for part in parts):
         doc.add(n, "quality", "a quality is `<name>. Scale: <unit>. Meter: <how measured>. "
                 "Must: <threshold>.`", found[0])
     if doc.define(found[0], n):
@@ -548,7 +581,10 @@ _ITEMS = {"Goals": _goal, "Non-goals": _nongoal, "Qualities": _quality, "Terms":
 # ---- the sentence ------------------------------------------------------------------------
 
 def read_sentence(text):
-    """(rule, message) where the sentence fails one of the five steps, else None."""
+    """(rule, message) where the sentence fails one of the five steps, else None. The text is
+    read on its normal form, the one its digest is taken of, so two texts of one digest get
+    one verdict."""
+    text = normal(text)
     if len(SHALL.findall(text)) != 1:
         return "shall", "a sentence holds the word `shall` exactly once"
     # step 1: one full stop at the end
@@ -560,6 +596,8 @@ def read_sentence(text):
     if not before.endswith(" ") or not after.startswith(" ") or not after.strip():
         return "pattern", "no response after `shall`" if not after.strip() else \
             "`shall` does not stand between a subject and a response"
+    if after[1:] != after[1:].strip(", "):
+        return "pattern", "the response begins or ends with a comma or white space"
     pieces = before[:-1].split(", ")
     subject, earlier = pieces[-1], pieces[:-1]
     then = subject.lower().startswith("then ")
@@ -571,7 +609,9 @@ def read_sentence(text):
     for piece in earlier:
         if not piece.strip():
             return "pattern", "an empty clause"
-        word = piece.split(" ", 1)[0]
+        word, _, body = piece.partition(" ")
+        if piece != piece.strip(", ") or (word.lower() in CLAUSE_WORDS and body[:1] == ","):
+            return "pattern", "a clause begins or ends with a comma or white space"
         if word.lower() in CLAUSE_WORDS or not clauses:
             clauses.append([word, piece])
         else:
@@ -617,7 +657,9 @@ def read_history(text, key=None):
         if not raw.strip():
             continue
         try:
-            obj = json.loads(raw)
+            # a number too long to be a revision is read as None, so no interpreter's limit
+            # on the length of a whole number decides whether the line can be read
+            obj = json.loads(raw, parse_int=lambda s: int(s) if len(s) <= 20 else None)
         except (ValueError, RecursionError):
             raise Usage("line %d is not JSON" % n, "bad_log")
         if not isinstance(obj, dict) or obj.get("format") != INTAKE \
@@ -626,6 +668,10 @@ def read_history(text, key=None):
                 or not all(isinstance(x, str) for x in obj["removed"]) \
                 or not isinstance(obj.get("key"), str):
             raise Usage("line %d is no %s object" % (n, INTAKE), "bad_log")
+        revision = obj.get("revision")
+        if type(revision) is not int or not 1 <= revision <= LAST_REVISION:
+            raise Usage("line %d has no revision, a whole number from 1 to %d"
+                        % (n, LAST_REVISION), "bad_log")
         if key is not None and obj["key"] != key:
             raise Usage("line %d is of key `%s`, not the file's `%s`"
                         % (n, shown(obj["key"]), shown(key)), "bad_log")
@@ -776,18 +822,33 @@ def _report(path, doc, findings, as_json):
     return "\n".join(lines) + "\n"
 
 
+def write(stream, text):
+    """`text` written as UTF-8 whatever the locale: as bytes to the stream's buffer where it
+    has one, else through the stream with `backslashreplace` for what its encoding lacks."""
+    buffer = getattr(stream, "buffer", None)
+    if buffer is not None:
+        stream.flush()
+        buffer.write(text.encode("utf-8", "backslashreplace"))
+        buffer.flush()
+        return
+    encoding = getattr(stream, "encoding", None)
+    if encoding:
+        text = text.encode(encoding, "backslashreplace").decode(encoding)
+    stream.write(text)
+
+
 def main(argv=None, out=None, err=None):
-    """The program: the exit code; stdout and stderr are plain text."""
+    """The program: the exit code; stdout and stderr are plain text in UTF-8."""
     argv = list(sys.argv[1:] if argv is None else argv)
     out = sys.stdout if out is None else out
     err = sys.stderr if err is None else err
     as_json = "--json" in argv
     try:
         if "-h" in argv or "--help" in argv:
-            out.write(HELP)
+            write(out, HELP)
             return 0
         if argv == ["--version"]:
-            out.write("reqlint %s\n" % FORMAT)
+            write(out, "reqlint %s\n" % FORMAT)
             return 0
         path, log, words, seen_json = None, None, list(argv), False
         while words:
@@ -816,14 +877,14 @@ def main(argv=None, out=None, err=None):
             except Usage as exc:
                 raise Usage("%s: %s" % (shown(log, 200), exc.message), exc.code)
         findings = lint(doc, history)
-        out.write(_report(path, doc, findings, as_json))
+        write(out, _report(path, doc, findings, as_json))
         return 1 if any(f["level"] == "refused" for f in findings) else 0
     except Usage as exc:
         if as_json:
-            out.write(json.dumps({"schema": SCHEMA, "ok": False, "tool": "spec",
-                                  "error": {"code": exc.code, "message": exc.message,
-                                            "remedy": None}}, ensure_ascii=True) + "\n")
-        err.write("reqlint: %s\n" % exc.message)
+            write(out, json.dumps({"schema": SCHEMA, "ok": False, "tool": "spec",
+                                   "error": {"code": exc.code, "message": exc.message,
+                                             "remedy": None}}, ensure_ascii=True) + "\n")
+        write(err, "reqlint: %s\n" % exc.message)
         return 2
 
 

@@ -542,6 +542,65 @@
    "findings": []
   },
   {
+   "name": "two spaces after a comma, then a clause word",
+   "file": "refused/clause-order-spaces.md",
+   "history": null,
+   "exit": 1,
+   "findings": [
+    {
+     "rule": "clause-order",
+     "line": 29,
+     "level": "refused"
+    }
+   ]
+  },
+  {
+   "name": "a clause that ends in a comma",
+   "file": "refused/pattern-comma.md",
+   "history": null,
+   "exit": 1,
+   "findings": [
+    {
+     "rule": "pattern",
+     "line": 29,
+     "level": "refused"
+    }
+   ]
+  },
+  {
+   "name": "a revision of 5000 digits",
+   "file": "refused/revision-long.md",
+   "history": null,
+   "exit": 1,
+   "findings": [
+    {
+     "rule": "revision",
+     "line": 5,
+     "level": "refused"
+    }
+   ]
+  },
+  {
+   "name": "a finding that quotes text outside ASCII",
+   "file": "refused/format-text.md",
+   "history": null,
+   "exit": 1,
+   "findings": [
+    {
+     "rule": "format",
+     "line": 2,
+     "level": "refused"
+    }
+   ]
+  },
+  {
+   "name": "a log line whose revision has 5001 digits",
+   "file": "usage/log-revision.md",
+   "history": "usage/log-revision.jsonl",
+   "exit": 2,
+   "findings": []
+  },
+  {
    "name": "a file that is not UTF-8",
    "file": "usage/not-utf8.md",
    "history": null,
