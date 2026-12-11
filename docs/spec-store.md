@@ -22,8 +22,8 @@ A store exists where the top holds `SPEC.md` whose front matter says `format: sp
 `SPEC.md` of another form, or a `spec` that is no folder, is refused. The first `propose`
 makes the store: `SPEC.md` and the line `spec/log.jsonl merge=union` in `.gitattributes`, so
 that two clones' log lines merge. Until `agentik spec adopt` exists, a first `propose` is
-refused in a checkout whose ledger folder holds a record file; that repo gets its store from
-`adopt`, which reads only that folder's listing.
+refused in a checkout whose ledger folder holds a record file, and that repo gets its store
+from `adopt`. The refusal reads only that folder's listing and opens no file of it.
 
 ## The spec record
 
@@ -96,8 +96,9 @@ from 1; a blank line is skipped and is a lint problem.
 
 ## The five invariants
 
-`render --check` and every write check them. Each problem is one line, `spec record N: ...`,
-`log.jsonl:L: ...` or `SPEC.md: ...`, sorted.
+`render --check` checks them, and `accept`, `reject` and `render` check them before they
+write; `propose` and `propose --renumber` run no lint. Each problem is one line,
+`spec record N: ...`, `log.jsonl:L: ...` or `SPEC.md: ...`, sorted.
 
 1. A record in `spec/` has one log line, and its file has that line's digest; the line's
    `adds` and `retires` are what the file adds and removes.
