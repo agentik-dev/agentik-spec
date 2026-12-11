@@ -59,8 +59,8 @@ a line break or a control character, is refused with the log line's position.
   `spec/log.jsonl merge=union` in `.gitattributes`.
 
 An export with no statement makes a store with no record: `SPEC.md` with those keys, an empty
-log and the `.gitattributes` line. A repo whose ledger is all prose starts its store this way,
-and a first `propose` in a checkout whose ledger folder holds a record stays refused.
+log and the `.gitattributes` line. A repo whose ledger is all prose needs no export: its first
+`propose` makes the store, as in a checkout with no ledger ([spec-store.md](spec-store.md)).
 
 ## The `adopt` line
 
