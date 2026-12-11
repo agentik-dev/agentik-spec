@@ -235,7 +235,7 @@ class NoAdrEvent(Base):
 
     def test_r2_a_lint_problem_names_the_files_line(self):
         self.build(True)
-        self.write("spec/0009-decision.md", ADR9.replace("Why 9.", "Why nine."))
+        self.write("spec/0009-decision.md", ADR9.replace("only on the Unix", "only on a Unix"))
         code, out, err = self.run_cli("render", "--check")
         self.assertEqual(code, 1)
         self.assertIn("spec record 9: its file differs from the digest logged at log.jsonl:5",
@@ -569,8 +569,6 @@ for _class, _name, _why in (
          'no subject here: a format-1 ledger and init'),
         ('Unchanged', 'test_unchanged_a_format_1_ledger_refuses_each_form',
          'no subject here: a format-1 ledger and init'),
-        ('NoAdrEvent', 'test_r2_a_lint_problem_names_the_files_line',
-         "not carried: an open finding of this row, the lint's line for a broken milestone line"),
 ):
     setattr(globals()[_class], _name,
             unittest.skip(_why)(getattr(globals()[_class], _name)))
