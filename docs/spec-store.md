@@ -155,7 +155,12 @@ or a store the lint refuses before a write.
   null), and `rewords` and `replaces`, the ids its own operation removed. `--all` adds
   `removed`, each with `by`: the `record`, the `kind` (`rewords`, `replaces`, `retires` or
   `unbuilt`) and the `statement` that took its place, or null. A checkout with no store answers
-  empty lists.
+  empty lists. `--proof [--results FILE]...` gives each statement in force `proof`: `state`, the
+  word `trace` prints for it given the same result files (`cited` at best with none),
+  `expected`, false where its record's `proof` is `none`, and `tests`, each citing test's
+  `path`, `line` and `failed`; the object gains `results`, the count of result files read.
+  `--results` without `--proof` is exit 2. `allocation --check` reads a list with the proof as
+  one without it, and `status` reads the proof ([spec-status.md](spec-status.md)).
 
 The lock is `agentik-spec.lock` in the checkout's common git folder: a live holder is waited
 on for 10 s and then named, and a dead holder's lock is taken with one line. One write is

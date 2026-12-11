@@ -156,7 +156,7 @@ class Row2Describe(Home):
                        "summary": "Take a ready revision of a requirements file in.",
                        "top": False},
                       {"name": "status",
-                       "summary": "Show the revisions that wait for an intake.",
+                       "summary": "Show each requirement's state, or the revisions that wait.",
                        "top": False},
                       {"name": "allocation",
                        "summary": "Send requirement ids to statements, choices or a deferral.",
@@ -196,7 +196,9 @@ class Row2Describe(Home):
                        "top": False},
                       {"name": "install-cli", "summary": "Place the tool's command on PATH.",
                        "top": False}],
-            "reads": [{"kind": "doctor", "name": "doctor", "argv": ["doctor", "--json"]}],
+            "reads": [{"kind": "doctor", "name": "doctor", "argv": ["doctor", "--json"]},
+                      {"kind": "status", "name": "revisions",
+                       "argv": ["status", "--check", "--json"]}],
         })
         self.assertLess(len(got["summary"]), 80)
         new = self.files(self.tmp) - before

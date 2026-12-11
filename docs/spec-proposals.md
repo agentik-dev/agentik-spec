@@ -235,5 +235,5 @@ The proposals log then ends with the two closes:
 
 ## Not built yet
 
-- The states `question` and `diverged`, `stale`, and the generated status page; a skill that puts
-  the open proposals to a person.
+- A skill that puts the open proposals to a person. The states `question` and `diverged`,
+  `stale` and the generated status page are `status`'s ([spec-status.md](spec-status.md)).

@@ -1,0 +1,153 @@
+# Where each requirement stands: `agentik spec status`
+
+A requirements file ([requirements-1.md](requirements-1.md)) is taken in by `intake`, sent to
+statements by the allocation ([spec-allocation.md](spec-allocation.md)), questioned by proposals
+([spec-proposals.md](spec-proposals.md)) and proved by tests ([spec-proof.md](spec-proof.md)).
+`status` reads those records and gives each sentence and quality of a key its state, computed
+each time and never stored.
+
+    agentik spec status [<key>] [--statements FILE]... [--json | --write]
+    agentik spec status --check [--json]
+
+`status --check` is its own form, unchanged: the one-line notice of each revision that waits
+for an intake ([requirements-1.md](requirements-1.md#revisions-that-wait-status---check)).
+`--check` beside a key, `--statements` or `--write` is exit 2.
+
+## The inputs
+
+`status` finds the records holder from the working folder, as `allocation --check` does, and
+reads for each key its intake log, its allocation log and its proposals log, and the title of
+the frozen copy of its last revision. With a key it reads that key; with none, each key of the
+holder that has an intake log, in name order. `--statements FILE`, given once a repo, is a
+statements list as `allocation --check` reads it (`-` reads standard input once); the list
+`statements --json --all --proof [--results FILE]...` prints ([spec-store.md](spec-store.md))
+holds each statement's proof. With no `--statements` it reads the working checkout's own spec
+store with its proof and no result file. It starts no process but the resolver's and the
+store's, and exits 0 whatever the states; a usage error, or a log or list its reader refuses,
+is exit 2 in the words `allocation --check` has for it.
+
+## The states, in order
+
+An id has the first state whose rule applies. A goal and a non-goal have no state.
+
+| state | rule |
+|---|---|
+| `removed` | a `## Removed` line names it; listed with the statements of its newest line |
+| `held` | an open question of the last revision holds it |
+| `question` | an open `question` or `cannot-meet` proposal holds it in its `against`, or its line in force names an open proposal that does not (`uncovered`, `remark`) |
+| `diverged` | an open `diverged` proposal holds it |
+| `owed` | `allocation --check`'s owed, a closed proposal's included |
+| `deferred` | its line in force is a deferral |
+| `suspect` | its line names a statement that the list of its repo lacks |
+| `contradicted` | a statement its line names has the proof `contradicted` |
+| `specified` | a statement its line names expects a proof and is not `proven`, or its line holds choices alone |
+| `proven` | every statement its line names is `proven` or expects no proof |
+
+A line of choices alone reads `specified`: a choice is not read in force, so no test can prove
+it. A statement of a record whose `proof` is `none` expects no proof, and an id whose every
+statement is such reads `proven` with no test; its reason says so.
+
+## A repo not read
+
+A statement of a repo whose list is not given, or whose list holds no `proof`, is read as in
+force with no passing test, and its repo is named under `unread` and in the file's `## Not
+read`. `--write` refuses a line in force that names a repo with no list given; a list with no
+`proof` is allowed.
+
+## `stale`
+
+An open proposal one of whose ids was reworded at a revision above the proposal's is marked
+`stale`. The mark is not a state: it changes no id's state, and the proposal stays open until
+the product side answers it.
+
+## The JSON
+
+`--json` prints one object, schema `agentik.spec.status/1`: `keys`, each with `key`,
+`revision`, `counts` (the ten states in the order above), `ids` (each `id`, `state`, `due`,
+`line`, `held`, the open `proposals` that hold it, its `statements`, each with `statement`,
+`in_force`, `proof` and `left`, and `reason`, the reason as values), `removed`, `questions`,
+`proposals` (each open one with the log's fields and `stale`) and `closed` (each with `id`,
+`kind`, `against`, its word as `closed`, `revision`, `as` and `text`); then `lists`, the repos
+read, and `unread`. A refusal prints the error object of that schema.
+
+## The file
+
+`STATUS.md` sits at `requirements/<key>/STATUS.md`, for a reader with no agentik. With neither
+`--json` nor `--write`, `status` prints each key's file and writes nothing; `--write` writes it,
+whole or not at all (a temp file in its folder, then a rename), and only where its bytes
+differ, so a second run changes neither the file nor its time. It holds no date and no path of
+the machine: the same records give the same bytes. Its parts, in order, each after the first
+two left out where empty:
+
+1. A comment that names the format `agentik.spec-status/1` and says the file is generated;
+   then `# <key>: <title>, revision <n>`.
+2. One line of the ten counts, in the order of the states.
+3. `## States`: each id, its state and its reason: the statements as `<repo>/<N.K>` each with
+   its proof word, `no proof expected` where its record expects none and `not read` where its
+   list is not read; `choices ..., not read in force`; `deferred: <the reason>`; a proposal as
+   `P<n> (<kind>)`; `owed since revision <n>`; for `suspect`, the words `allocation --check`
+   has for the statement that left; `held by ?<n>`; `removed at revision <n>`.
+4. `## Open questions`, as the intake log holds them.
+5. `## Open proposals`: kind, ids, `from`, reason, proposed sentence, `stale`.
+6. `## Closed proposals`: kind, word, revision, answer.
+7. `## Removed`, with each id's last statements.
+8. `## Not read`: each repo, and whether no list was given or its list holds no proof.
+
+Each cell is the record's text made harmless: a backslash, `|` and a backquote are escaped with
+a backslash, `<` is written `&lt;`, and each line break is a space. So no record's text closes
+a cell, opens a code span or a comment, or starts a line such as `## `.
+
+`--write` is exit 2, one line, and writes nothing for any key where one key is refused: a line
+in force that names a repo with no list given (`key `<key>`: a line in force names the repo
+`<repo>`, and no list of it is given; give it with --statements`); a `STATUS.md` that is a link
+(`requirements/<key>/STATUS.md is a link; status writes a file of its own there`) or no file
+(`... is not a file`); a folder that cannot be written (`cannot write
+requirements/<key>/STATUS.md: its folder cannot be written`). A write that fails after these is
+`cannot write requirements/<key>/STATUS.md (<why>)` and leaves the old file and no temp file.
+Each key written prints `status: wrote requirements/<key>/STATUS.md`, and each left as it was
+`status: requirements/<key>/STATUS.md is current`.
+
+## A worked example
+
+The key `bakery` has two revisions taken in; revision 2 removes R1.1, holds R1.2 by a question,
+and its lines send the rest to the statements of the repo `oven-app`, whose list holds the
+proof of one run. Each id below meets two rules and reads the first:
+
+```
+$ agentik spec status bakery --statements statements-oven-app.json
+<!-- agentik.spec-status/1: generated by agentik spec status --write; do not edit -->
+
+# bakery: The cake orders, revision 2
+
+removed 1, held 1, question 1, diverged 1, owed 0, deferred 0, suspect 1, contradicted 1, specified 0, proven 0
+
+## States
+
+| id | state | reason |
+|---|---|---|
+| R1.1 | removed | removed at revision 2; oven-app/1.1 (proven) |
+| R1.2 | held | held by ?1 |
+| R1.3 | question | P1 (question) |
+| R2.1 | diverged | P2 (diverged) |
+| R2.2 | contradicted | oven-app/1.3 (contradicted), oven-app/1.2 (cited) |
+| Q1 | suspect | not in force: oven-app/2.1, retired by spec record 3 |
+
+## Open questions
+
+| question | ids |
+|---|---|
+| ?1 | R1.2 |
+
+## Open proposals
+
+| proposal | kind | ids | from | reason | proposed | stale |
+|---|---|---|---|---|---|---|
+| P1 | question | R1.1, R1.3 | a row | The question reads two ways. |  |  |
+| P2 | diverged | R2.1 | a row | The diverged reads two ways. |  |  |
+
+## Removed
+
+| id | revision | statements |
+|---|---|---|
+| R1.1 | 2 | oven-app/1.1 (proven) |
+```

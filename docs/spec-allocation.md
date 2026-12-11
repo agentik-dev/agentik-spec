@@ -303,7 +303,5 @@ The second, the fourth and the fifth check exit 1, each for its findings; the ot
 
 ## Not built yet
 
-- The states of an id beyond the check's counts (`question`, `diverged`, `suspect`,
-  `contradicted`, `specified`, `proven`) and the generated status page.
 - A check of the choices a line names, and `accept` running this check first: `accept` still
   says the check is not built in this version.

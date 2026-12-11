@@ -25,6 +25,7 @@ Version 0.4 has the format, its lint, the intake, and the spec store:
 - `agentik spec lint <file> [--history <log>] [--proposals <log>] [--json]`, which runs that lint and prints its findings and its exit code byte for byte;
 - `agentik spec intake <file> [--dry-run] [--json]`, which takes a ready revision of `requirements/<key>.md` in: the lint with the file's intake log as history, then the frozen copy `requirements/<key>/<revision>.md` and one line appended to `requirements/<key>/intake.jsonl`, and the delta of each id against the last revision (removed, added, reworded, group changed, held, released or unchanged);
 - `agentik spec status --check [--json]`, which prints one line for each requirements file whose ready revision waits for an intake, writes nothing and exits 0;
+- since 0.11, `agentik spec status [<key>] [--statements FILE]... [--json | --write]`, as the page [docs/spec-status.md](docs/spec-status.md) states it: each sentence and quality's state, the first of ten that applies, its open and closed proposals and `stale`, as JSON, or as `requirements/<key>/STATUS.md` for a reader with no agentik; and `statements --json --proof [--results FILE]...`, each statement's proof in the list;
 - the spec store, as the page [docs/spec-store.md](docs/spec-store.md) states it: `SPEC.md`, the spec records under `spec/` and their log `spec/log.jsonl`, with `agentik spec propose`, which writes a draft spec record and makes the store where there is none; `accept`, which takes drafts in, all or none, in the main working tree after the lint; `reject`; `render [--check]`, which writes `SPEC.md` or checks the store's five invariants; and `statements --json [--all]`, the statements in force as one object;
 - since 0.5, the proof, as the page [docs/spec-proof.md](docs/spec-proof.md) states it: `trace`, which tests cite each statement in force, read against a runner's Cucumber JSON report; `milestone open` and `milestone accept`, a milestone's two lines in the log; and `log`, the store's events;
 - since 0.6, `adopt FILE`, as the page [docs/spec-adopt.md](docs/spec-adopt.md) states it: the store made from a ledger's statements export, each ADR with statements a spec record under its number, the ledger's log replayed as `adopt` lines with each event kept in `as`, `SPEC.md` with the ledger's tag names and its next number, and a check of the move before any write;
@@ -33,7 +34,7 @@ Version 0.4 has the format, its lint, the intake, and the spec store:
 - since 0.9, proposals, as the page [docs/spec-proposals.md](docs/spec-proposals.md) states it: `requirements/<key>/proposals.jsonl`, the records the execution side puts to the product side; `raise <key> --kind K --against <id> --from TEXT --reason TEXT [--proposed SENTENCE]`, which appends one and prints its id; `allocation <key> <id>... --proposal P<n>`, which sends ids to an open proposal; and the check's `no proposal` finding;
 - the plugin `spec` with two commands, `/spec:doctor` and `/spec:install-cli`, and `describe --json`, `doctor [--json]` and `install-cli`.
 
-Not built yet: the tests that prove each statement; the status of each requirement's coverage, and the close of a proposal by the product side's answer under `## Answered`. Each comes with a later release; until then `agentik spec status` without `--check` exits 2.
+Not built yet: a check of the choices a line names, `accept` running the allocation check first, and a skill that puts the open proposals to a person. Each comes with a later release.
 
 ## Does it work?
 
@@ -51,10 +52,11 @@ The two lines at the top install the plugin, which runs without the terminal com
 | `agentik spec lint <file> [--history <log>] [--proposals <log>] [--json]` | checks a requirements file's form, one line a finding |
 | `agentik spec intake <file> [--dry-run] [--json]` | takes a ready revision in and prints its delta |
 | `agentik spec status --check [--json]` | lists the ready revisions that wait for an intake |
+| `agentik spec status [<key>] [--statements FILE]... [--json \| --write]` | gives each id's state; `--write` writes `requirements/<key>/STATUS.md` |
 | `agentik spec propose --title T --area A [--adr N]` | writes a draft spec record; `--renumber N` gives a draft the next number |
 | `agentik spec accept N [N ...] --source S` | accepts drafts into the spec store; `--preview` prints the batch and writes nothing |
 | `agentik spec reject N --reason R` | freezes a draft as rejected, its number kept |
-| `agentik spec statements --json [--all]` | prints the statements in force, and with `--all` the removed ones |
+| `agentik spec statements --json [--all] [--proof [--results FILE]...]` | prints the statements in force, and with `--all` the removed ones; `--proof` adds each one's proof |
 | `agentik spec render [--check]` | writes `SPEC.md`, or checks the store and lists each problem |
 | `agentik spec --version` | prints `agentik-spec` and the version `plugin.json` holds |
 | `agentik spec describe --json` | prints what the suite reads of the tool, one `agentik.describe/1` object |
