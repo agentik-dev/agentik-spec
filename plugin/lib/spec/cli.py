@@ -6,7 +6,10 @@
     agentik-spec status --check [--json]
     agentik-spec allocation <key> <id>... (--to R/N.K)... (--choice R/N)... | --defer REASON
                  [--dry-run] [--json]
+    agentik-spec allocation <key> <id>... --proposal P<n> [--dry-run] [--json]
     agentik-spec allocation --check [<key>] [--statements FILE]... [--json]
+    agentik-spec raise <key> --kind K (--against ID)... --from TEXT --reason TEXT
+                 [--proposed SENTENCE] [--dry-run] [--json]
     agentik-spec propose --title T --area A [--adr N] [--statement S ...] [--retires A.B ...]
                  | --renumber N [--repo DIR]
     agentik-spec accept N [N ...] [--except N.K ...] --source S | --preview [--repo DIR]
@@ -26,7 +29,7 @@ Every byte a person reads leaves through `agentik_term`. An unknown verb or opti
 one line on stderr and nothing on stdout; `--json` never changes an exit code. `describe`
 imports nothing that starts a process and writes nothing (GUIDE section 11.1). `lint` runs
 `reqlint.main`, the module beside this package, in this process, and its stdout, stderr and exit
-code are reqlint's; `intake`, `status`, `allocation` and the spec store's five verbs (module `store`) write
+code are reqlint's; `intake`, `status`, `allocation`, `raise` and the spec store's five verbs (module `store`) write
 through reqlint's `write` as well, so the bytes of these verbs do not leave through
 `agentik_term`. `trace`, `milestone` and `log` (module `proof`) write through reqlint's
 `write` too.
@@ -51,6 +54,7 @@ VERBS = (
     ("intake", "Take a ready revision of a requirements file in."),
     ("status", "Show the revisions that wait for an intake."),
     ("allocation", "Send requirement ids to statements, choices or a deferral."),
+    ("raise", "Record a proposal to the product side against requirement ids."),
     ("propose", "Write a draft spec record, its lines given by --statement and --retires."),
     ("accept", "Accept draft spec records, each --except N.K left in a new draft."),
     ("reject", "Reject a draft spec record, its number kept."),
@@ -71,7 +75,8 @@ EXITS = (
     "  0  done (warnings pass)",
     "  1  lint: a finding refused; intake, accept, reject, milestone accept: refused;",
     "     allocation: an id refused;",
-    "     allocation --check: an id owed, a statement not in force or unread;",
+    "     allocation --check: an id owed, a statement not in force or unread, or a line",
+    "     to no proposal; raise: an id or a proposed sentence refused;",
     "     propose: a draft the check refuses;",
     "     render --check: a problem; trace --lint: a refused file or tag; log",
     "     --milestone: a milestone accepted twice; doctor: a check failed",
@@ -119,18 +124,23 @@ DETAIL = {
         "usage: agentik spec allocation <key> <id>... (--to <repo>/<N.K>)...",
         "           (--choice <repo>/<N>)... [--dry-run] [--json]",
         "       agentik spec allocation <key> <id>... --defer <reason> [--dry-run] [--json]",
+        "       agentik spec allocation <key> <id>... --proposal P<n> [--dry-run] [--json]",
         "       agentik spec allocation --check [<key>] [--statements FILE]... [--json]",
         "",
         "Appends one line to requirements/<key>/allocation.jsonl in the records holder",
         "for each sentence or quality <id>, at the last revision the intake took in: the",
         "statements of --to and the choices of --choice, each named with its repo as",
-        "statements --json names it, or the one-line reason of --defer. The lines are",
+        "statements --json names it, the one-line reason of --defer, or the proposal of",
+        "--proposal, which is in requirements/<key>/proposals.jsonl, open, and names each",
+        "id (agentik spec raise writes it). The lines are",
         "appended in one write, in the order given, or none; an id given twice counts",
         "once, and one whose newest line already says this at that revision is left out",
         "and said. It checks no statement against a store and commits nothing. --dry-run",
         "writes nothing; --json prints one agentik.spec.allocation-write/1 object.",
         "Exit 1: an id refused, each named: no revision taken in, not in the last",
-        "revision, removed, a goal, a non-goal or a group, or held by an open question;",
+        "revision, removed, a goal, a non-goal or a group, held by an open question, or",
+        "under --proposal a proposal the log lacks, a closed one or one that does not name",
+        "it;",
         "exit 2: usage, a key with no folder, a path that leaves requirements/, or a log",
         "that cannot be read.",
         "",
@@ -141,9 +151,11 @@ DETAIL = {
         "--all; `-` is standard input, once; with no FILE the working checkout's own store",
         "is read. Exit 1, one line each: owed (no line, no question holds it), not in",
         "force (a statement its repo's list lacks, with what took its place under --all),",
-        "unread (a statement of a repo with no list). It lists each spec record's",
+        "unread (a statement of a repo with no list), no proposal (a line to a proposal the",
+        "log lacks or that does not name its id). It lists each spec record's",
         "statements no line in force names (`unallocated:`) and ends with one line a key:",
-        "its revision and counts. --json prints one agentik.spec.allocation/1 object.",
+        "its revision and counts. --json prints one agentik.spec.allocation/1 object, with",
+        "each key's open proposals.",
         "Exit 2: usage, a key with no intake log, or a log or list that cannot be read.",
         "The page is docs/spec-allocation.md.",
     ),

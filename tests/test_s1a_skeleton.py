@@ -26,7 +26,8 @@ with open(os.path.join(ROOT, "plugin", ".claude-plugin", "plugin.json"), encodin
 # R6: the rows doctor prints, by id, in order
 IDS = ["python", "tool", "marketplace", "plugin"]
 # R4: the verbs help lists, in order; the verbs of later packets are unknown until then
-VERBS = ["lint", "intake", "status", "allocation", "propose", "accept", "reject", "statements",
+VERBS = ["lint", "intake", "status", "allocation", "raise", "propose", "accept", "reject",
+         "statements",
          "render", "trace", "milestone", "log", "adopt", "doctor", "describe", "install-cli"]
 NOT_BUILT = ()
 STUB = """#!/bin/sh
@@ -159,6 +160,10 @@ class Row2Describe(Home):
                        "top": False},
                       {"name": "allocation",
                        "summary": "Send requirement ids to statements, choices or a deferral.",
+                       "top": False},
+                      {"name": "raise",
+                       "summary": "Record a proposal to the product side against requirement "
+                       "ids.",
                        "top": False},
                       {"name": "propose", "summary": "Write a draft spec record, its lines given by "
                        "--statement and --retires.",

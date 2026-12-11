@@ -78,12 +78,14 @@ A command that reads a log the reader refuses exits 2.
 ```
 agentik spec allocation <key> <id>... (--to <repo>/<N.K>)... (--choice <repo>/<N>)... [--dry-run] [--json]
 agentik spec allocation <key> <id>... --defer <reason> [--dry-run] [--json]
+agentik spec allocation <key> <id>... --proposal P<n> [--dry-run] [--json]
 ```
 
 It finds the records holder from the working folder, as `status --check` does, reads the intake
 log of `<key>` and its allocation log, and appends one line for each id, in the order given:
-the statements of each `--to` and the choices of each `--choice` in the order given, or the
-reason of `--defer`. Every line takes the revision of the intake log's last line and the date as
+the statements of each `--to` and the choices of each `--choice` in the order given, the
+reason of `--defer`, or the proposal of `--proposal`, a record of the key's proposals log that
+`agentik spec raise` wrote (see [spec-proposals.md](spec-proposals.md)). Every line takes the revision of the intake log's last line and the date as
 the intake reads it (the variable `AGENTIK_SPEC_DATE` where it is set, else the local date). So
 the writer writes at the newest revision alone, and a log's revisions never fall. An option's
 value is the next word, or the part after `=` in `--to=VALUE`; a next word that starts with
@@ -117,19 +119,20 @@ written.
 
 | exit | refused when |
 |---|---|
-| 2 | a bad argument: no key or no id, an unknown option, no target, `--defer` beside `--to` or `--choice`, a value of `--to` or `--choice` not of the line's form or given twice, a reason that is not one line of visible text, or `--proposal`, which is not built in this version (the reader takes a line to a proposal) |
+| 2 | a bad argument: no key or no id, an unknown option, no target, `--defer` beside `--to` or `--choice`, a value of `--to` or `--choice` not of the line's form or given twice, a reason that is not one line of visible text, `--proposal` beside another target (`--proposal takes the place of --to, --choice and --defer, never beside them`) or not of the form `P<n>` |
 | 2 | the date variable is set and is no date of the form `YYYY-MM-DD` |
 | 2 | the key is not of lower-case letters, digits and `-`, a letter first |
 | 2 | the working folder is in no git checkout, or the checkout's records setting is set and does not resolve |
 | 2 | the key has no folder `requirements/<key>/` |
 | 2 | that folder, the intake log or the allocation log leads out of `requirements/` through a link |
-| 2 | the intake log or the allocation log cannot be read, or cannot be written |
+| 2 | the intake log or the allocation log cannot be read, or cannot be written; under `--proposal`, a proposals log the reader refuses |
 | 2 | the allocation log's last line is at a revision above the intake log's last revision, so a line written now would fall below it: the line names the key and both revisions |
 | 1 | no revision of the key is taken in |
 | 1 | an id is a goal, a non-goal or a group |
 | 1 | an id was removed, itself or by its group, at a revision taken in |
 | 1 | an id is not among the ids of the last revision taken in |
 | 1 | an open question of the last revision names the id, itself or by its group |
+| 1 | under `--proposal`: `P<n> is not in the proposals log`, `P<n> is closed (<word>)`, or `P<n> does not name it` |
 
 A refusal of exit 1 prints one line for each refused id, `allocation: <key>: <id>: <reason>`;
 with `--json`, the object above with `written` false, `lines` and `same` empty, and `refused`
@@ -176,8 +179,10 @@ and the id; any finding is exit 1:
 | `allocation: <key>: <id>: owed since revision <n>` | no line accounts for the id |
 | `allocation: <key>: <id>: not in force: <repo>/<N.K>, <what took its place>` | its line in force names a statement its repo's list lacks; under `--all` the list's `removed` says what took its place (`reworded as`, `replaced by`, `retired by spec record <n>`, or for a statement closed unbuilt `closed unbuilt by spec record <n>`), else the line says `not in <repo>'s list` |
 | `allocation: <key>: <id>: unread: <repo>/<N.K>, no list of <repo> given` | its line in force names a statement of a repo with no list |
+| `allocation: <key>: <id>: no proposal: P<n>, not in the proposals log` | its line in force names a proposal the key's proposals log lacks; `no proposal: P<n> does not name <id>` where the proposal does not name the id |
 
-A line in force to a deferral or to a proposal accounts for its id. A line of choices alone
+A line in force to a deferral, or to a proposal in the log that names its id, accounts for its
+id. A line of choices alone
 accounts for its id and is counted apart; a choice is not checked, since no list of the choices
 in force is read yet.
 
@@ -201,13 +206,14 @@ allocation: <key> revision <n>: <a> allocated, <c> by choices alone, <d> deferre
 `id`, `due`, `state` (`allocated`, `choices`, `deferred`, `proposal`, `held` or `owed`), `line`,
 the line in force as an object or null, and `held`, the questions that hold it), `lists` (the
 repos read), `findings` (each `key`, `id`, `finding`, `statement` and `said`, the plain line's
-words) and `unallocated` (each `repo`, `record` and `statements`).
+words), `unallocated` (each `repo`, `record` and `statements`), and in each key, `proposals`:
+each open proposal of its log with its `id`, `kind` and `against`.
 
 | exit | when |
 |---|---|
 | 0 | no finding |
-| 1 | a finding: an id owed, a statement not in force, or a statement unread |
-| 2 | a bad argument, a second key, `-` twice, or two lists of one repo; a key that is no key, has no folder or no intake log; no git checkout; a log the reader refuses, of any key of the holder, with a key given or none; a list that cannot be read, is not JSON, or is no `agentik.spec.statements/1` object: one whose `ok` is not `true`, or with a `removed` entry whose `by` is no object of a whole `record`, a `kind` (`rewords`, `replaces`, `retires` or `unbuilt`) and a `statement` that is a string or null, is none |
+| 1 | a finding: an id owed, a statement not in force, a statement unread, or no proposal |
+| 2 | a bad argument, a second key, `-` twice, or two lists of one repo; a key that is no key, has no folder or no intake log; no git checkout; a log the reader refuses, of any key of the holder, with a key given or none, or a proposals log of a checked key the reader refuses; a list that cannot be read, is not JSON, or is no `agentik.spec.statements/1` object: one whose `ok` is not `true`, or with a `removed` entry whose `by` is no object of a whole `record`, a `kind` (`rewords`, `replaces`, `retires` or `unbuilt`) and a `statement` that is a string or null, is none |
 
 Exit 2 prints one line on stderr; with `--json`, also the error object on stdout.
 
@@ -286,9 +292,8 @@ The second, the fourth and the fifth check exit 1, each for its findings; the ot
 
 ## Not built yet
 
-- A line to a proposal is read and accounts for its id, but nothing writes one: the writer's
-  `--proposal`, the proposals file and the command that raises one are a later release's, and so
-  is an id owed again when its proposal closes.
+- An id owed again when its proposal closes, and the close itself, which the intake writes:
+  a later release's.
 - The states of an id beyond the check's counts (`question`, `diverged`, `suspect`,
   `contradicted`, `specified`, `proven`) and the generated status page.
 - A check of the choices a line names, and `accept` running this check first: `accept` still
