@@ -52,8 +52,9 @@ GATES_HEAD = ("# The edit gates: an edit tool or a shell write to a file below i
               "# one line a path or pattern, relative to this checkout's top.\n")
 ATTRIBUTES = ".gitattributes"
 MERGE_LINE = "spec/log.jsonl merge=union"
-# The ledger tool's folder at a checkout's top. Until `adopt` exists, a first `propose` is
-# refused where it holds a record file; this is the one place the name is written.
+# The ledger tool's folder at a checkout's top. A first `propose` is refused where it holds a
+# record file, since a repo with a ledger starts its store by `adopt`; this is the one place
+# the name is written.
 LEDGER_FOLDER = "decisions"
 PLACEHOLDER = ("Replace this line with one line a statement, `- %d.1 sentence` holding one "
                "RFC 2119 keyword, closed by `(rewords A.B)` or `(replaces A.B)` where it "
