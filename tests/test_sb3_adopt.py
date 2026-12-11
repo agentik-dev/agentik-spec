@@ -193,6 +193,8 @@ class TheAcceptance(Adopt):
     def test_line_6_describe_lists_adopt(self):
         answer = json.loads(self.ok("describe", "--json"))
         self.assertIn("adopt", [v["name"] for v in answer["verbs"]])
+        self.assertIn("\n     adopt: a difference between the export and what would be "
+                      "written\n  2  usage:", self.ok("adopt", "--help"))
 
 
 class TheRefusals(Adopt):

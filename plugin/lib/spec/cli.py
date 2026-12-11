@@ -67,6 +67,7 @@ EXITS = (
     "  1  lint: a finding refused; intake, accept, reject, milestone accept: refused;",
     "     render --check: a problem; trace --lint: a refused file or tag; log",
     "     --milestone: a milestone accepted twice; doctor: a check failed",
+    "     adopt: a difference between the export and what would be written",
     "  2  usage: an unknown verb or option; no checkout or no spec store; the wrong",
     "     checkout or branch; a held lock; a store the lint refuses before a write",
     "  3  a check that could not be read, and none failed",

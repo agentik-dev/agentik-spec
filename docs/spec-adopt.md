@@ -96,7 +96,8 @@ no such key and starts at 1. A `first-number` that is no number from 1 is a lint
 ## A worked example
 
 The fixture `tests/fixtures/export-one-milestone.json` holds one ADR with five statements, its
-accept line, and milestone 0 opened and accepted on the log's first two lines.
+accept line on the export log's line 1, and milestone 0 opened and accepted on lines 2 and 3;
+the accept line's `log` is 2, so it covers lines 1 and 2.
 
 ```console
 $ agentik spec adopt export-one-milestone.json
