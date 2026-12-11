@@ -24,7 +24,7 @@ if LIB not in sys.path:
 from spec import proof, store  # noqa: E402
 
 LIVE = tuple(os.path.join(os.path.realpath(REPO), name)
-             for name in (store.VIEW, "DECISIONS.md", "CLAUDE.md"))
+             for name in (store.VIEW, "CLAUDE.md"))
 FIRST_VIEW = "---\nformat: %s\n---\n" % store.FORMAT
 
 S91 = ("`spoold` MUST serve `Diag.Dump` only on the Unix socket `admin.sock`, to a peer whose "
