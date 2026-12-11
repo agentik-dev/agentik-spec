@@ -122,6 +122,26 @@ class Kinds(Folder):
                 self.assertEqual(read["R1.2"].proposals, [] if kind == "uncovered" else ["P1"])
                 self.assertEqual((found.closed, found.stale), ([], set()))
 
+    def test_a_line_that_names_an_open_proposal_not_holding_it(self):
+        """Rule 3 reads a line to an open proposal that does not hold the id only for the kinds
+        `uncovered` and `remark`: a line of R2.1 to a `diverged` or `question` P1 against R1.2
+        and R1.3 is read by the later rules, as `allocation --check` reads it (no proposal)."""
+        from spec import status
+        for kind in ("diverged", "question"):
+            with self.subTest(kind=kind):
+                history, lines, known, lists = states_fixture.read("kind-" + kind)
+                line = [x for x in lines if x["id"] == "R1.3"][0]
+                found = states.states_of(history, lines + [dict(line, id="R2.1")], known,
+                                         lists)
+                read = self.by_id(found)
+                self.assertEqual((read["R2.1"].state, read["R2.1"].reason),
+                                 ("specified", {"statements": [], "choices": [],
+                                                "proposal": "P1"}))
+                self.assertEqual(status.reason_of(read["R2.1"], {"P1": kind}),
+                                 "no statement; P1 (%s)" % kind)
+                self.assertEqual(read["R1.3"].state, "diverged" if kind == "diverged"
+                                 else "question")
+
 
 class Choices(Folder):
     def test_choices_alone_and_beside_statements(self):

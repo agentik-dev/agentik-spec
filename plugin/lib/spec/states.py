@@ -35,6 +35,8 @@ STATES = ("removed", "held", "question", "diverged", "owed", "deferred", "suspec
 # the proposal kinds whose `against` holds an id in `question`, and in `diverged`
 ASKING = ("question", "cannot-meet")
 DIVERGING = ("diverged",)
+# the proposal kinds that send an id to `question` where its line in force names one open
+NAMING = ("uncovered", "remark")
 
 # one id: its state, its due revision, its line in force (or, removed, its newest line),
 # the questions that hold it, the open proposals that hold it, its statements and its reason
@@ -104,8 +106,7 @@ def _rule(item, line, statements, held_open, named):
     if item.held:
         return "held", {"questions": list(item.held)}
     asking = [p for p in held_open if p.record["kind"] in ASKING]
-    if named is not None and named not in asking \
-            and not (named in held_open and named.record["kind"] in DIVERGING):
+    if named is not None and named.record["kind"] in NAMING:
         asking.append(named)
     if asking:
         return "question", {"proposals": [{"id": p.id, "kind": p.record["kind"]}

@@ -34,7 +34,7 @@ An id has the first state whose rule applies. A goal and a non-goal have no stat
 |---|---|
 | `removed` | a `## Removed` line names it; listed with the statements of its newest line |
 | `held` | an open question of the last revision holds it |
-| `question` | an open `question` or `cannot-meet` proposal holds it in its `against`, or its line in force names an open proposal that does not (`uncovered`, `remark`) |
+| `question` | an open `question` or `cannot-meet` proposal holds it in its `against`, or its line in force names an open proposal of kind `uncovered` or `remark` |
 | `diverged` | an open `diverged` proposal holds it |
 | `owed` | `allocation --check`'s owed, a closed proposal's included |
 | `deferred` | its line in force is a deferral |
