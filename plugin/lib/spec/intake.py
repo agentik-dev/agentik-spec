@@ -160,7 +160,10 @@ def delta(parts, history):
     for line in history:
         ever.update(line["ids"])
         gone.update(line["removed"])
-    now = _question_ids(parts["questions"])
+    # an id reads `removed` at one revision alone: a removed group's sentences went with it
+    gone.update([s for s in ever if reqlint.kind_of(s) == "sentence"
+                 and reqlint.group_of(s) in gone])
+    now =_question_ids(parts["questions"])
     then = _question_ids(last.get("questions")) if last else set()
     order, classes = [], {}
 

@@ -333,6 +333,24 @@ class Row3Delta(Checkout):
         line = json.loads(self.read(self.log).split(b"\n")[2])
         self.assertEqual((line["removed"], "R6" in line["groups"]), (["R6"], False))
 
+    def test_an_id_reads_removed_at_one_revision_alone(self):
+        self.two()
+        three = revised(TWO, 3, (R6_2, ""), ("## Removed\n", "## Removed\n\n- R6.2: one desk "
+                                             "a branch.\n"))
+        self.assertEqual(self.lines(self.taken(three))["removed"], ["R6.2"])
+        # the group goes: R6.2, removed by its own line, is not printed again
+        four = revised(three.replace("revision: 3\n", "revision: 4\n"), 4,
+                       (R6.replace(R6_2, ""), ""),
+                       ("## Removed\n", "## Removed\n\n- R6: the staff view moves to another "
+                        "tool.\n"))
+        self.assertEqual(self.lines(self.taken(four))["removed"], ["R6", "R6.1"])
+        # a later removed line for a sentence of the removed group has no class
+        five = four.replace("revision: 4\n", "revision: 5\n").replace(
+            "## Removed\n", "## Removed\n\n- R6.1: the staff view moved.\n", 1)
+        out = self.taken(five)
+        self.assertNotIn("removed", self.lines(out))
+        self.assertNotIn("R6.1", out)
+
     def test_a_copy_left_with_no_log_line_is_written_again(self):
         self.taken(desk(1))
         self.write(os.path.join(self.keydir, "2.md"), b"a copy cut short")
