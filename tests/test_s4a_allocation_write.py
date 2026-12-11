@@ -337,3 +337,35 @@ class Row2CutShort(Desk):
         self.addCleanup(os.chmod, self.alog, 0o644)
         p = self.denied(2, "desk", "R1.1", "--to", "counter/3.1")
         self.assertIn(b"cannot append to the allocation log", p.stderr)
+
+
+class Row3TheSurface(Desk):
+    def test_describe_the_help_and_the_exit_table_name_the_verb(self):
+        p = self.run_tool("describe", "--json")
+        self.assertEqual((p.returncode, p.stderr), (0, b""))
+        answer = json.loads(p.stdout)
+        verbs = [v["name"] for v in answer["verbs"]]
+        self.assertEqual(verbs[verbs.index("status") + 1], "allocation")
+        self.assertIn("Send requirement ids to statements, choices or a deferral.",
+                      [v["summary"] for v in answer["verbs"]])
+        for argv in (("allocation", "--help"), ("help", "allocation"),
+                     ("allocation", "desk", "-h")):
+            with self.subTest(argv=argv):
+                text = self.run_tool(*argv).stdout.decode("utf-8")
+                self.assertTrue(text.startswith("usage: agentik spec allocation <key> <id>..."),
+                                text)
+                self.assertIn("--defer <reason>", text)
+                self.assertIn("agentik.spec.allocation-write/1", text)
+                self.assertIn("\n     allocation: an id refused;\n", text)
+        top = self.run_tool("--help").stdout.decode("utf-8")
+        self.assertIn("  allocation    Send requirement ids", top)
+        self.assertIn("\n     allocation: an id refused;\n", top)
+
+    def test_the_page_holds_the_line_and_the_writer(self):
+        from tests.test_s2_intake import ROOT
+        with open(os.path.join(ROOT, "docs", "spec-allocation.md"), encoding="utf-8") as fh:
+            page = fh.read()
+        for words in ("## The line", "## The writer", "agentik.spec-allocation/1",
+                      "agentik.spec.allocation-write/1", "--defer <reason>"):
+            with self.subTest(words=words):
+                self.assertIn(words, page)
