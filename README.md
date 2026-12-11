@@ -29,6 +29,7 @@ Version 0.4 has the format, its lint, the intake, and the spec store:
 - since 0.5, the proof, as the page [docs/spec-proof.md](docs/spec-proof.md) states it: `trace`, which tests cite each statement in force, read against a runner's Cucumber JSON report; `milestone open` and `milestone accept`, a milestone's two lines in the log; and `log`, the store's events;
 - since 0.6, `adopt FILE`, as the page [docs/spec-adopt.md](docs/spec-adopt.md) states it: the store made from a ledger's statements export, each ADR with statements a spec record under its number, the ledger's log replayed as `adopt` lines with each event kept in `as`, `SPEC.md` with the ledger's tag names and its next number, and a check of the move before any write;
 - since 0.7, `propose --statement S` and `--retires A.B`, a draft written with its statements and checked as `accept` checks it; `accept --except N.K`, a batch accepted without a statement, which goes with its record's retirements into a new draft in the same write; and the retired terms of `.agentik/vocabulary.yaml` in the precision check, as the page [docs/spec-store.md](docs/spec-store.md) states them;
+- since 0.8, the allocation, as the page [docs/spec-allocation.md](docs/spec-allocation.md) states it: `requirements/<key>/allocation.jsonl`, the one place a requirement is linked to the statements that serve it; `allocation <key> <id>... --to <repo>/<N.K>`, which appends a line for each id at the last revision taken in, or `--choice` or `--defer <reason>`; and `allocation --check`, which names each id owed or sent to a statement that is no longer in force, and lists the statements no line names;
 - the plugin `spec` with two commands, `/spec:doctor` and `/spec:install-cli`, and `describe --json`, `doctor [--json]` and `install-cli`.
 
 Not built yet: the tests that prove each statement; the status of each requirement's coverage, and the proposals a product side answers under `## Answered`. Each comes with a later release; until then `agentik spec status` without `--check` exits 2.
@@ -95,7 +96,7 @@ Status: version 0.7. The format, its page, its lint, the intake, `status --check
 plugin/                 the plugin: .claude-plugin/plugin.json, commands/, bin/, lib/
 plugin/lib/spec/        the command's code
 plugin/lib/reqlint.py   the lint, one file, and reqlint.sha256 its sum
-docs/                   the format's page, the pages of the spec store, the proof and adopt, and the example files
+docs/                   the format's page, the pages of the spec store, the proof, adopt and the allocation, and the example files
 scripts/                the shared scripts and scripts/stamp
 tests/                  the test suite
 CLAUDE.md               the ledger's rendered block
