@@ -11,6 +11,7 @@ from unittest import mock
 from spec import record as rec
 from spec import store
 from tests.test_sb1_store import DATE, SOURCE, Temp
+from tests.test_sb3_adopt import NINE
 from tests.test_sb4_vocabulary import FILE, WINDOW
 
 SA = "`spoold` MUST answer `Diag.Dump` on the Unix socket `admin.sock` alone."
@@ -249,6 +250,39 @@ class TheNewDraft(Base):
         self.assertEqual(self.drafts(), ["0040-dumps-are-bounded.md"])
         self.assertIn("first-number: 40\n", self.read("SPEC.md"))
         self.ok("render", "--check")
+
+    def test_its_number_in_a_store_made_by_adopt(self):
+        """The store `adopt` makes holds `first-number`, here above the highest number taken:
+        the new draft takes the number `propose` gives after the batch, as a twin store that
+        accepts the whole draft shows."""
+        with open(NINE, "rb") as fh:
+            export = json.loads(fh.read().decode("utf-8"))
+        export["next"] = 15
+        saved = os.path.join(self.tmp, "export.json")
+        with open(saved, "wb") as fh:
+            fh.write(json.dumps(export).encode("utf-8"))
+        drafting = ["propose", "--title", TITLE, "--area", "Transport", "--statement", SB,
+                    "--statement", SC]
+        twin = self.checkout("twin")
+        for top in (self.repo, twin):
+            self.ok("adopt", saved, cwd=top)
+            self.assertIn("first-number: 15\n", self.read_at(top, "SPEC.md"))
+            given = self.ok(*drafting, cwd=top)
+            self.assertTrue(given.startswith("propose: wrote spec/proposed/0015-"), given)
+        self.ok("accept", "15", "--source", SOURCE, cwd=twin)
+        given = self.ok("propose", "--title", TITLE, "--area", "Transport", "--statement", SC,
+                        cwd=twin)
+        self.assertTrue(given.startswith("propose: wrote spec/proposed/0016-"), given)
+        out = self.ok("accept", "15", "--except", "15.2", "--source", SOURCE)
+        self.assertEqual(self.drafts(), ["0016-dumps-are-bounded.md"])
+        self.assertIn("Left in draft spec record 16: 16.1 (was 15.2) %s\n" % SC, out)
+        self.ok("render", "--check")
+        self.ok("accept", "16", "--source", SOURCE)
+        self.ok("render", "--check")
+
+    def read_at(self, top, *parts):
+        with open(os.path.join(top, *parts), "rb") as fh:
+            return fh.read().decode("utf-8")
 
     def test_its_front_matter_copies_the_adr_key_and_holds_no_source(self):
         self.first()
