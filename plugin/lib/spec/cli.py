@@ -1,0 +1,212 @@
+"""The command line of agentik-spec (CLI style guide sections 1 and 4.7; GUIDE section 10).
+
+    agentik-spec --help | --version | version | help [VERB]
+    agentik-spec describe --json
+    agentik-spec doctor [--json]
+    agentik-spec install-cli [--prefix P] [--force]
+
+Every byte a person reads leaves through `agentik_term`. An unknown verb or option exits 2 with
+one line on stderr and nothing on stdout; `--json` never changes an exit code. `describe`
+imports nothing that starts a process and writes nothing (GUIDE section 11.1).
+"""
+
+import os
+import re
+import sys
+
+from agentik_term import catalogue, term
+
+from . import VERSION
+
+TOOL = "agentik-spec"
+SHOWN = "agentik spec"
+# A word is echoed back only where it is plain: letters, digits, `.`, `_` and `-`.
+PLAIN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+# help's order, which `describe --json` keeps; the first sentence is the verb's summary
+VERBS = (
+    ("doctor", "Check the tool and what it needs."),
+    ("describe", "Print what the suite reads of the tool."),
+    ("install-cli", "Place the tool's command on PATH."),
+)
+NAMES = tuple(name for name, _ in VERBS)
+
+EXITS = (
+    "exit codes:",
+    "  0  done (warnings pass)",
+    "  1  a check failed",
+    "  2  usage: an unknown verb or option",
+    "  3  a check that could not be read, and none failed",
+)
+
+DETAIL = {
+    "doctor": (
+        "usage: agentik spec doctor [--json]",
+        "",
+        "Checks this machine for the tool, one row a check: python (the interpreter at the",
+        "3.9 floor), tool (agentik-spec on PATH and whether it runs this code), marketplace",
+        "and plugin (as `claude plugin` lists them). A row that cannot be read is unknown.",
+        "--json prints one agentik.doctor/1 object; the exit code stays the same.",
+    ),
+    "describe": (
+        "usage: agentik spec describe --json",
+        "",
+        "Prints one agentik.describe/1 object: the tool, its version, its verbs and its",
+        "doctor read, for the suite's own commands. It starts no process and writes nothing.",
+    ),
+    "install-cli": (
+        "usage: agentik spec install-cli [--prefix P] [--force]",
+        "",
+        "Freezes this plugin's code under P/share/agentik-spec/ and writes the launcher",
+        "P/bin/agentik-spec and the agentik command (P defaults to ~/.local). --force",
+        "places this code over a newer command install-cli placed.",
+    ),
+}
+
+
+def top_help():
+    lines = [
+        "%s %s: product requirements taken in, each one followed to the tests that prove it"
+        % (TOOL, VERSION),
+        "",
+        "usage: %s <verb> [options]" % SHOWN,
+        "",
+        "verbs:",
+    ]
+    lines += ["  %-13s %s" % (name, summary) for name, summary in VERBS]
+    lines += [
+        "",
+        "options:",
+        "  -h, --help    this list",
+        "  --version     the version, which `doctor` compares with the command on PATH;",
+        "                `version` prints the same",
+        "",
+    ]
+    lines += list(EXITS)
+    lines += ["", "%s <verb> --help gives the detail of one verb." % SHOWN]
+    return "\n".join(lines) + "\n"
+
+
+def verb_help(name):
+    return "\n".join(DETAIL[name] + ("",) + EXITS) + "\n"
+
+
+def describe_answer():
+    """GUIDE section 11.3: the one object the suite reads of the tool."""
+    return {
+        "schema": "agentik.describe/1", "ok": True, "tool": "spec", "version": VERSION,
+        "summary": "Product requirements taken in; behaviour statements proved by tests.",
+        "repo": "agentik-dev/agentik-spec", "plugin": "spec@agentik",
+        "needs": [],
+        "verbs": [{"name": name, "summary": summary, "top": False} for name, summary in VERBS],
+        "reads": [{"kind": "doctor", "name": "doctor", "argv": ["doctor", "--json"]}],
+    }
+
+
+def _refuse(t, mid, **values):
+    """One stderr line, exit 2."""
+    t.error(mid, **values)
+    return 2
+
+
+def _bad_option(t, verb, word):
+    if verb is None:
+        return _refuse(t, "usage.top_option" if PLAIN.match(word) else "usage.top_option_shape",
+                       word=word)
+    if PLAIN.match(word):
+        return _refuse(t, "usage.option", verb=verb, word=word)
+    return _refuse(t, "usage.option_shape", verb=verb)
+
+
+def _page(t, text):
+    t.help_page(text, version=VERSION, tool_name=SHOWN)
+    return 0
+
+
+def cmd_describe(t, rest):
+    if rest != ["--json"]:
+        return _refuse(t, "usage.describe")
+    t.json(describe_answer())
+    return 0
+
+
+def cmd_doctor(t, rest):
+    for word in rest:
+        if word != "--json" or rest.count(word) > 1:
+            return _bad_option(t, "doctor", word)
+    from . import doctor
+    return doctor.cmd_doctor(t, as_json=bool(rest))
+
+
+def cmd_install_cli(t, rest):
+    prefix, force, words = None, False, list(rest)
+    while words:
+        word = words.pop(0)
+        if word == "--force" and not force:
+            force = True
+        elif word == "--prefix" and prefix is None:
+            if not words or not words[0] or words[0].startswith("-"):
+                return _refuse(t, "usage.prefix")
+            prefix = words.pop(0)
+        elif word.startswith("--prefix=") and prefix is None and len(word) > len("--prefix="):
+            prefix = word[len("--prefix="):]
+        else:
+            return _bad_option(t, "install-cli", word)
+    import agentik_install
+    t.flush()
+    return agentik_install.install_cli(prefix, force=force, takes_force=True)
+
+
+COMMANDS = {"doctor": cmd_doctor, "describe": cmd_describe, "install-cli": cmd_install_cli}
+
+
+def main(argv=None, out=None, err=None, env=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        t = term.Term(out=out, err=err, env=os.environ if env is None else env)
+    except (OSError, ValueError, KeyError, UnicodeError):
+        return term.unreadable(catalogue.PATH, err)
+    try:
+        return _run(t, argv)
+    finally:
+        t.flush()
+
+
+def _run(t, argv):
+    if not argv:
+        return _refuse(t, "usage.none")
+    first, rest = argv[0], argv[1:]
+    if first in ("-h", "--help"):
+        return _page(t, top_help()) if not rest else _bad_option(t, None, rest[0])
+    if first == "help":
+        if not rest:
+            return _page(t, top_help())
+        if len(rest) > 1:
+            return _refuse(t, "usage.help")
+        if rest[0] in NAMES:
+            return _page(t, verb_help(rest[0]))
+        return _unknown_verb(t, rest[0])
+    if first in ("--version", "version"):
+        if rest:
+            if first == "version":
+                return _refuse(t, "usage.version")
+            return _bad_option(t, None, rest[0])
+        t.out.write("%s %s" % (TOOL, VERSION))
+        return 0
+    if first.startswith("-"):
+        return _bad_option(t, None, first)
+    if first not in COMMANDS:
+        return _unknown_verb(t, first)
+    if "-h" in rest or "--help" in rest:
+        return _page(t, verb_help(first))
+    if first != "describe":
+        # GUIDE section 10: the launcher's record undone before a verb can start a process
+        from agentik_install import restore_parent_env
+        restore_parent_env()
+    return COMMANDS[first](t, rest)
+
+
+def _unknown_verb(t, word):
+    if PLAIN.match(word):
+        return _refuse(t, "usage.verb", word=word)
+    return _refuse(t, "usage.verb_shape")
