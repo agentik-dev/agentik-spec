@@ -22,7 +22,7 @@ Version 0.4 has the format, its lint, the intake, and the spec store:
 
 - the page [docs/requirements-1.md](docs/requirements-1.md), which states the format for a product-side reader: the front matter, the sections, a requirement group, how a sentence is read, every rule by name, and a whole example file;
 - `plugin/lib/reqlint.py`, the lint: one file on the standard library alone, which a product's repository may carry, pinned by its SHA-256 in `plugin/lib/reqlint.sha256`;
-- `agentik spec lint <file> [--history <log>] [--json]`, which runs that lint and prints its findings and its exit code byte for byte;
+- `agentik spec lint <file> [--history <log>] [--proposals <log>] [--json]`, which runs that lint and prints its findings and its exit code byte for byte;
 - `agentik spec intake <file> [--dry-run] [--json]`, which takes a ready revision of `requirements/<key>.md` in: the lint with the file's intake log as history, then the frozen copy `requirements/<key>/<revision>.md` and one line appended to `requirements/<key>/intake.jsonl`, and the delta of each id against the last revision (removed, added, reworded, group changed, held, released or unchanged);
 - `agentik spec status --check [--json]`, which prints one line for each requirements file whose ready revision waits for an intake, writes nothing and exits 0;
 - the spec store, as the page [docs/spec-store.md](docs/spec-store.md) states it: `SPEC.md`, the spec records under `spec/` and their log `spec/log.jsonl`, with `agentik spec propose`, which writes a draft spec record and makes the store where there is none; `accept`, which takes drafts in, all or none, in the main working tree after the lint; `reject`; `render [--check]`, which writes `SPEC.md` or checks the store's five invariants; and `statements --json [--all]`, the statements in force as one object;
@@ -48,7 +48,7 @@ The two lines at the top install the plugin, which runs without the terminal com
 | command | what it does |
 |---|---|
 | `agentik spec --help` | lists the verbs and the exit codes |
-| `agentik spec lint <file> [--history <log>] [--json]` | checks a requirements file's form, one line a finding |
+| `agentik spec lint <file> [--history <log>] [--proposals <log>] [--json]` | checks a requirements file's form, one line a finding |
 | `agentik spec intake <file> [--dry-run] [--json]` | takes a ready revision in and prints its delta |
 | `agentik spec status --check [--json]` | lists the ready revisions that wait for an intake |
 | `agentik spec propose --title T --area A [--adr N]` | writes a draft spec record; `--renumber N` gives a draft the next number |

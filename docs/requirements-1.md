@@ -219,7 +219,7 @@ A product-side repository may run the lint without this tool. Copy `plugin/lib/r
 
 ## The intake
 
-`agentik spec intake <file> [--dry-run] [--json]` takes a revision a person marked ready into the repository: it freezes the file as a copy, appends one line to the file's intake log, and prints the delta against the last revision taken in. It runs no model, no git command but the one that finds the records holder, and commits nothing: the caller commits what it wrote.
+`agentik spec intake <file> [--dry-run] [--json]` takes a revision a person marked ready into the repository: it freezes the file as a copy, appends one line to the file's intake log, closes each proposal of the key's proposals log that an intake line answers, and prints the delta against the last revision taken in. It runs no model, no git command but the one that finds the records holder, and commits nothing: the caller commits what it wrote.
 
 ### The folder
 
@@ -231,11 +231,12 @@ requirements/
   loans/1.md             the frozen copy of revision 1, the live file's bytes
   loans/2.md             the frozen copy of revision 2
   loans/intake.jsonl     the intake log, one line a revision taken in, the oldest first
+  loans/proposals.jsonl  the proposals log, where the key has one (see spec-proposals.md)
 ```
 
 ### What the intake refuses
 
-The checks run in this order, and a refused run writes nothing.
+The checks run in this order, and a refused run writes nothing but the closes the intake log owes (see [The closes](#the-closes)).
 
 | exit | refused when |
 |---|---|
@@ -244,17 +245,23 @@ The checks run in this order, and a refused run writes nothing.
 | 2 | the file cannot be read or is not UTF-8 |
 | 2 | the front matter names no `key`, or one not of lower-case letters, digits and `-`: the place step refuses it, so the lint's finding on `key` is never shown |
 | 2 | the file is not `requirements/<key>.md` of that records holder, `<key>` the front matter's: the same file, under that name as the folder lists it, byte for byte, so a name in another case or a hard link under another name is refused; the message names the path expected |
-| 2 | the live file, the folder `requirements/<key>/` or the log leads out of the requirements folder through a link, or the frozen copy's path is a link |
+| 2 | the live file, the folder `requirements/<key>/`, the log or the proposals log leads out of the requirements folder through a link, or the frozen copy's path is a link |
 | 2 | the log cannot be read as the lint reads a log, or its last line has no newline |
-| 1 | the lint, run with the log as its history, refuses the file; its findings are printed as the lint prints them |
+| 2 | the proposals log, where it is present, cannot be read or the store's reader refuses it (a link to no file and a folder among them); the message names the path and the line |
+| 2 | the closes the intake log owes cannot be appended: `<key>: the closes of P<n> ... that the intake log owes are not written, and nothing is taken in: <why>` |
+| 1 | the lint, run with the log as its history and the proposals log, where present, as its proposals input, refuses the file; its findings are printed as the lint prints them |
 | 1 | the status is `draft` |
 | 1 | the revision is not above the revision of the log's last line |
 
-A refusal of exit 1 for a draft or a revision prints one line, `intake: <file>: <reason>`. A refusal of exit 2 prints one line on stderr; with `--json`, also the error object on stdout, as the lint's.
+A refusal of exit 1 for a draft or a revision prints one line, `intake: <file>: <reason>`, after a `closed:` line for each close it wrote first. A refusal of exit 2 prints one line on stderr; with `--json`, also the error object on stdout, as the lint's.
 
 ### What the intake writes
 
-Where nothing is refused, the intake makes the folder `requirements/<key>/` where it is absent, writes the live file's bytes, the same bytes the lint read, as `requirements/<key>/<revision>.md` (a temp file in that folder, then renamed), then appends one line to `requirements/<key>/intake.jsonl` in one write. The line is the last write and the only one that counts: a run stopped after the copy and before the line leaves a copy with no line, and the next run writes the copy again and then the line. Before it writes the copy, it removes the temp files that an earlier run stopped before its rename left in that folder. The live file is only read. No path of the intake leaves the requirements folder: it reads and writes there alone, and a link that would lead it out is refused, as the table says. `--dry-run` runs every check and prints the delta, and writes nothing.
+Where nothing is refused, the intake makes the folder `requirements/<key>/` where it is absent, writes the live file's bytes, the same bytes the lint read, as `requirements/<key>/<revision>.md` (a temp file in that folder, then renamed), then appends one line to `requirements/<key>/intake.jsonl` in one write. The line is the last write and the only one that counts: a run stopped after the copy and before the line leaves a copy with no line, and the next run writes the copy again and then the line. Before it writes the copy, it removes the temp files that an earlier run stopped before its rename left in that folder. The live file is only read. No path of the intake leaves the requirements folder: it reads and writes there alone, and a link that would lead it out is refused, as the table says. `--dry-run` runs every check and prints the delta and the closes, and writes nothing.
+
+### The closes
+
+Where the key has a proposals log, the intake reads it by the store's reader (see [spec-proposals.md](spec-proposals.md#reading-the-log)) and gives it to the lint. After its own log line it appends to that log, in one write, the closes the intake log owes, in the proposals' order: each open proposal that the `answered` of an intake line names takes the answer of the earliest such line above the record's revision, with that line's revision and date; else each open proposal with ids, every one of them removed, closes `removed` at the revision of the line that removed the last of them. `taken as S` writes `as` S; `taken` writes `as` where the proposal names one id; `answered` and `declined` write `text`. The closes are read from the intake log alone, so the log line stays the write that counts: every run that is no `--dry-run`, one it then refuses included, first writes the closes the intake log owes, after the log's reads and before the lint, so the same command run again writes them with no new revision, and the next revision's intake writes them too. The append holds the proposals log's exclusive `flock` and reads the log again under it, so no close is written twice. Where the append after the log line fails, the exit is 2 and one line on stderr says that the revision is taken in, names the closes not written and why, and names the command to run again, `agentik spec intake <file>`, which writes them. A key with no proposals log is read and written as before, and its output holds no close.
 
 ### The log line
 
@@ -276,7 +283,7 @@ The delta reads each id against the log; a digest only tells a reworded id from 
 
 An id reads `removed` at one revision alone: the ids already removed are those of every earlier log line's `removed`, with each sentence an earlier line's `ids` holds of a group among them, so a later `## Removed` line for a sentence of a removed group has no class, and a sentence removed by its own line is not printed again when its group is removed. A group's own id has a class only when it is removed. At a first intake every id the file defines is `added`. A sentence that a question names and that is also reworded reads `reworded`; the `held` list of `--json` names every id a question holds now, whatever its class.
 
-The plain output is one line for each class that has ids, in the order of the table, `<class>: <id> <id> ...`, then one closing line, `intake: <key> revision <n> taken in (last <m>): <copy>`, with `none` for no last revision and `would be taken in` under `--dry-run`. `<copy>` is relative to the working folder where it lies under it. A passing intake shows none of the lint's warnings, in plain output or in `--json`; `agentik spec lint` shows them. `--json` prints one object, schema `agentik.spec.intake/1`: `schema`, `ok`, `tool`, then `key`, `revision`, `previous` (the last revision, or null), `written` (false under `--dry-run`), `copy` and `log` (absolute paths), `delta` (each of the seven classes to its ids, an empty list where it has none), `held` and `answered`. A refusal of exit 1 prints the same object with `written` false, `delta`, `held` and `answered` null, and `refused` (`lint`, `draft` or `revision`), and, for `lint`, the lint's `findings`; where the revision cannot be read, `revision` and `copy` are null too.
+The plain output is one line for each class that has ids, in the order of the table, `<class>: <id> <id> ...`, then one line a close written, `closed: <id> <word>`, then one closing line, `intake: <key> revision <n> taken in (last <m>): <copy>`, with `none` for no last revision and `would be taken in` under `--dry-run`. `<copy>` is relative to the working folder where it lies under it. A passing intake shows none of the lint's warnings, in plain output or in `--json`; `agentik spec lint` shows them. `--json` prints one object, schema `agentik.spec.intake/1`: `schema`, `ok`, `tool`, then `key`, `revision`, `previous` (the last revision, or null), `written` (false under `--dry-run`), `copy` and `log` (absolute paths), `delta` (each of the seven classes to its ids, an empty list where it has none), `held` and `answered`, and, where the key has a proposals log, `closed`: each close written, or under `--dry-run` each it would write, as the log's object. A refusal of exit 1 prints the same object with `written` false, `delta`, `held` and `answered` null, and `refused` (`lint`, `draft` or `revision`), and, for `lint`, the lint's `findings`, and `closed` as above; in plain output the `closed:` lines come before the refusal's lines; where the revision cannot be read, `revision` and `copy` are null too.
 
 ### A worked example of three revisions
 

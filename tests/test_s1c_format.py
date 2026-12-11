@@ -138,7 +138,7 @@ class TheVerb(Lint):
         self.assertIn("  lint ", top)
         page = self.run_argv([LAUNCHER, "lint", "--help"])
         self.assertEqual(page.returncode, 0)
-        self.assertIn("usage: agentik spec lint <file> [--history <log>] [--json]",
+        self.assertIn("usage: agentik spec lint <file> [--history <log>] [--proposals <log>] [--json]",
                       page.stdout.decode())
 
 

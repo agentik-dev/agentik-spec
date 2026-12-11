@@ -157,6 +157,15 @@ by its group, is held, whatever its lines say.
 So a requirement that changes is owed until a line at the new revision sends it somewhere. Where
 the statements still serve it, that line names the same statements, and nothing else is written.
 
+A closed proposal owes its ids too. The due revision of an id is not below the revision of any
+close of a proposal whose `against` holds it, but a close `removed`, which owes nothing: so the
+id is owed until a line at the close's revision or a later one accounts for it, whatever its line
+in force named, statements, a deferral or the proposal. A line that names a closed proposal
+accounts for nothing, at any revision. After `declined` on a `diverged` proposal, the line names
+the statements the code comes back to; after an answer to a `question`, the line is written with
+the answer in hand. The close is the intake's (see
+[spec-proposals.md](spec-proposals.md#how-a-proposal-closes)).
+
 ## The check
 
 ```
@@ -176,7 +185,7 @@ and the id; any finding is exit 1:
 
 | finding | when |
 |---|---|
-| `allocation: <key>: <id>: owed since revision <n>` | no line accounts for the id |
+| `allocation: <key>: <id>: owed since revision <n>` | no line accounts for the id; where a close set its due revision, the line ends `: P<n> closed <word>` |
 | `allocation: <key>: <id>: not in force: <repo>/<N.K>, <what took its place>` | its line in force names a statement its repo's list lacks; under `--all` the list's `removed` says what took its place (`reworded as`, `replaced by`, `retired by spec record <n>`, or for a statement closed unbuilt `closed unbuilt by spec record <n>`), else the line says `not in <repo>'s list` |
 | `allocation: <key>: <id>: unread: <repo>/<N.K>, no list of <repo> given` | its line in force names a statement of a repo with no list |
 | `allocation: <key>: <id>: no proposal: P<n>, not in the proposals log` | its line in force names a proposal the key's proposals log lacks; `no proposal: P<n> does not name <id>` where the proposal does not name the id |
@@ -204,7 +213,8 @@ allocation: <key> revision <n>: <a> allocated, <c> by choices alone, <d> deferre
 `--json` prints one object, schema `agentik.spec.allocation/1`: `schema`, `ok`, `tool`, `keys`
 (each `key` with its `revision`, its `counts` by state, and its `ids` in file order, each with
 `id`, `due`, `state` (`allocated`, `choices`, `deferred`, `proposal`, `held` or `owed`), `line`,
-the line in force as an object or null, and `held`, the questions that hold it), `lists` (the
+the line in force as an object or null, `held`, the questions that hold it, and `closed`, the
+close that set its due revision as `proposal` and `closed`, or null), `lists` (the
 repos read), `findings` (each `key`, `id`, `finding`, `statement` and `said`, the plain line's
 words), `unallocated` (each `repo`, `record` and `statements`), and in each key, `proposals`:
 each open proposal of its log with its `id`, `kind` and `against`.
@@ -292,8 +302,6 @@ The second, the fourth and the fifth check exit 1, each for its findings; the ot
 
 ## Not built yet
 
-- An id owed again when its proposal closes, and the close itself, which the intake writes:
-  a later release's.
 - The states of an id beyond the check's counts (`question`, `diverged`, `suspect`,
   `contradicted`, `specified`, `proven`) and the generated status page.
 - A check of the choices a line names, and `accept` running this check first: `accept` still
