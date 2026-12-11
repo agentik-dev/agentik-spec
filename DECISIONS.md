@@ -13,6 +13,12 @@ format: 2
 
 The requirements file belongs to the product side: no verb of this tool writes a live requirements file. The format's checker, `reqlint`, is one file that imports the standard library alone and runs when it is copied out of this repository with nothing beside it. `agentik spec lint` runs that same file and gives the output and the exit code that `reqlint` gives for the same input.
 
+### Proof
+
+#### ADR 4: The tags by which a test cites a statement
+
+A test cites a statement by a tag on its feature, rule, scenario or examples table. In a new spec store the tags are `@spec-N.K` for one statement and `@spec-N` for every statement that spec record N added; `@reverses-spec-N.K` and `@reverses-spec-N` for a test that proves a removed statement no longer holds; and `@milestone-M`, `@pending` and `@manual` as marks. Each name is a key of `SPEC.md`'s front matter, `tag-adr`, `tag-reverses`, `tag-milestone`, `tag-pending` and `tag-manual`, which a repository may set to rename it; the keys keep the names they had in the ledger tool. A store that takes over a ledger's statements keeps that ledger's tag names, written into its front matter when the statements are adopted, so no feature file and no accepted milestone's digest changes at the move.
+
 ### Store
 
 #### ADR 2: Behaviour statements are held in a spec store in the repository they describe

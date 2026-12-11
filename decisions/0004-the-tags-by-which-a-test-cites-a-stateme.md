@@ -1,9 +1,10 @@
 ---
 adr: 4
 title: The tags by which a test cites a statement
-status: proposed
+status: accepted
 area: Proof
 date: 2026-12-10
+source: the owner's answer to hq question 120
 ---
 # ADR 4: The tags by which a test cites a statement
 
