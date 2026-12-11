@@ -46,9 +46,10 @@ PLAIN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SAFE = re.compile(r"^[A-Za-z0-9/._-]+$")
 FILE_FORMAT = "agentik.spec-status/1"
 NAME = "STATUS.md"
-# a cell's text made harmless: a backslash, `|`, a backquote and `<` escaped, a line break a space
-CELL = str.maketrans({"\\": "\\\\", "|": "\\|", "`": "\\`", "<": "&lt;", "\n": " ",
-                      "\r": " "})
+# a cell's text made harmless: a backslash, `|`, a backquote and `<` escaped, each line break
+# a space, those that `str.splitlines` splits on among them
+CELL = str.maketrans(dict({"\\": "\\\\", "|": "\\|", "`": "\\`", "<": "&lt;"},
+                          **dict((c, " ") for c in "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")))
 # the flags that keep a rename from replacing a file (absent where the system has none)
 HELD = 0
 for _flag in ("UF_IMMUTABLE", "SF_IMMUTABLE", "UF_APPEND", "SF_APPEND"):

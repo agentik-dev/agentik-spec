@@ -227,7 +227,9 @@ class Harmless(File):
     """A reason, an answer or a title with `|`, a backquote or a line of `## ` keeps the table
     and the sections whole."""
 
-    HOSTILE = "one | two `three\n## Not a section\r\nfour \\| five <!-- six"
+    HOSTILE = ("one | two `three\n## Not a section\r\nfour \\| five <!-- six"
+               "\u2028## Forged\u2029| id | x |\x85seven\x0beight\x0cnine\x1cten\x1d"
+               "eleven\x1e## Forged too")
 
     def test_hostile_text_keeps_the_table_and_the_sections(self):
         found = states.states_of(*states_fixture.read("order"))
@@ -241,7 +243,8 @@ class Harmless(File):
         found = found._replace(proposals=[hostile] + found.proposals[1:], closed=[closed],
                                ids=ids, unread={self.HOSTILE})
         text = status.file_text(KEY, self.HOSTILE, found, {})
-        lines = text.split("\n")
+        lines = text.splitlines()
+        self.assertEqual(lines, text.split("\n")[:-1])
         self.assertEqual([x for x in lines if x.startswith("## ")],
                          ["## States", "## Open questions", "## Open proposals",
                           "## Closed proposals", "## Removed", "## Not read"])

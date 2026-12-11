@@ -106,7 +106,9 @@ two left out where empty:
 8. `## Not read`: each repo, and whether no list was given or its list holds no proof.
 
 Each cell is the record's text made harmless: a backslash, `|` and a backquote are escaped with
-a backslash, `<` is written `&lt;`, and each line break is a space. So no record's text closes
+a backslash, `<` is written `&lt;`, and each line break is a space: a line feed, a carriage
+return, and each other character a reader may split lines on (U+000B, U+000C, U+001C to U+001E,
+U+0085, U+2028 and U+2029). So no record's text closes
 a cell, opens a code span or a comment, or starts a line such as `## `.
 
 `--write` is exit 2, one line, and writes nothing for any key where one key is refused: a line
