@@ -161,7 +161,8 @@ A closed proposal owes its ids too. The due revision of an id is not below the r
 close of a proposal whose `against` holds it, but a close `removed`, which owes nothing: so the
 id is owed until a line at the close's revision or a later one accounts for it, whatever its line
 in force named, statements, a deferral or the proposal. A line that names a closed proposal
-accounts for nothing, at any revision. After `declined` on a `diverged` proposal, the line names
+accounts for nothing, at any revision: where the newest line for an id names one, of any close
+word, the id is owed, and an older line never comes back in its place. After `declined` on a `diverged` proposal, the line names
 the statements the code comes back to; after an answer to a `question`, the line is written with
 the answer in hand. The close is the intake's (see
 [spec-proposals.md](spec-proposals.md#how-a-proposal-closes)).
@@ -185,7 +186,7 @@ and the id; any finding is exit 1:
 
 | finding | when |
 |---|---|
-| `allocation: <key>: <id>: owed since revision <n>` | no line accounts for the id; where a close set its due revision, the line ends `: P<n> closed <word>` |
+| `allocation: <key>: <id>: owed since revision <n>` | no line accounts for the id; where a close set its due revision, the line ends `: P<n> closed <word>`, and where none did but its newest line names a closed proposal, `: its line names P<n>, closed <word>` |
 | `allocation: <key>: <id>: not in force: <repo>/<N.K>, <what took its place>` | its line in force names a statement its repo's list lacks; under `--all` the list's `removed` says what took its place (`reworded as`, `replaced by`, `retired by spec record <n>`, or for a statement closed unbuilt `closed unbuilt by spec record <n>`), else the line says `not in <repo>'s list` |
 | `allocation: <key>: <id>: unread: <repo>/<N.K>, no list of <repo> given` | its line in force names a statement of a repo with no list |
 | `allocation: <key>: <id>: no proposal: P<n>, not in the proposals log` | its line in force names a proposal the key's proposals log lacks; `no proposal: P<n> does not name <id>` where the proposal does not name the id |

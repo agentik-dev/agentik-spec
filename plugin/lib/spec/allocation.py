@@ -477,8 +477,9 @@ def run_write(argv, env):
 # ---- the due revision --------------------------------------------------------------------
 
 DUE_CLASSES = ("added", "reworded", "group changed", "released")
-# `closed`: the close that set the due revision, (proposal, word), or None
-Due = collections.namedtuple("Due", "id due line held closed", defaults=(None,))
+# `closed`: the close that set the due revision, (proposal, word), or None; `named`: the closed
+# proposal its line in force names, (proposal, word), where that line is read as none, or None
+Due = collections.namedtuple("Due", "id due line held closed named", defaults=(None, None))
 
 
 def file_order(id_):
@@ -496,9 +497,11 @@ def due_of(history, lines, known=None):
     released, by replaying `intake.delta` over the log, or at which a proposal of `known`
     whose `against` holds it closed, but closed `removed`), its line in force (the newest line
     for it at that revision or a later one) or None, the questions of the last line that hold
-    it, and the close that set its due revision. A line below the due revision, a line for an
-    id not in the answer, and a line that names a closed proposal are history. `known` is the
-    key's proposals (`proposals.proposals_of`), or None where they are not read."""
+    it, the close that set its due revision, and the closed proposal its line in force names.
+    A line below the due revision and a line for an id not in the answer are history. Where the
+    line in force names a closed proposal, of any close word, the id has no line in force: an
+    older line is never read in its place. `known` is the key's proposals
+    (`proposals.proposals_of`), or None where they are not read."""
     if not history:
         return []
     due = {}
@@ -510,11 +513,11 @@ def due_of(history, lines, known=None):
     last, gone = history[-1], removed_at(history)
     ids = sorted((id_ for id_ in last["ids"]
                   if reqlint.kind_of(id_) in TAKES and id_ not in gone), key=file_order)
-    by, shut = {}, set()
+    by, shut = {}, {}
     for p in (known or {}).values():
         if p.close is None:
             continue
-        shut.add(p.id)
+        shut[p.id] = p.close["closed"]
         if p.close["closed"] == "removed":
             continue
         for id_ in p.record["against"]:
@@ -524,10 +527,16 @@ def due_of(history, lines, known=None):
     force = {}
     for line in lines:
         id_ = line["id"]
-        if id_ in due and line["revision"] >= due[id_] and line.get("proposal") not in shut:
+        if id_ in due and line["revision"] >= due[id_]:
             force[id_] = line
+    named = {}
+    for id_, line in list(force.items()):
+        if line.get("proposal") in shut:
+            named[id_] = (line["proposal"], shut[line["proposal"]])
+            del force[id_]
     return [Due(id_, due.get(id_, last["revision"]), force.get(id_),
-                held_by(id_, last.get("questions")), by.get(id_)) for id_ in ids]
+                held_by(id_, last.get("questions")), by.get(id_), named.get(id_))
+            for id_ in ids]
 
 
 def state_of(item):
@@ -679,8 +688,13 @@ def check_key(key, items, lists, known=None):
         if item.held:
             continue
         if item.line is None:
-            findings.append((item.id, "owed", None, "owed since revision %d%s" % (
-                item.due, ": %s closed %s" % item.closed if item.closed else "")))
+            if item.closed:
+                why = ": %s closed %s" % item.closed
+            elif item.named:
+                why = ": its line names %s, closed %s" % item.named
+            else:
+                why = ""
+            findings.append((item.id, "owed", None, "owed since revision %d%s" % (item.due, why)))
             continue
         number = item.line.get("proposal")
         if number is not None and known is not None:
