@@ -21,9 +21,11 @@ names for the working folder or for `--repo DIR`.
 A store exists where the top holds `SPEC.md` whose front matter says `format: spec/1`. A
 `SPEC.md` of another form, or a `spec` that is no folder, is refused. The first `propose`
 makes the store: `SPEC.md` and the line `spec/log.jsonl merge=union` in `.gitattributes`, so
-that two clones' log lines merge. Until `agentik spec adopt` exists, a first `propose` is
-refused in a checkout whose ledger folder holds a record file, and that repo gets its store
-from `adopt`. The refusal reads only that folder's listing and opens no file of it.
+that two clones' log lines merge. A first `propose` is refused in a checkout whose ledger
+folder holds a record file: a repo with a ledger starts its store by `agentik spec adopt`
+([spec-adopt.md](spec-adopt.md)), even where its ledger is all prose. The refusal reads only
+that folder's listing and opens no file of it. A store made by `adopt` holds `first-number` in
+`SPEC.md`'s front matter, and `propose` gives no number below it.
 
 ## The spec record
 
