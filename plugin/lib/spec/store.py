@@ -52,10 +52,6 @@ GATES_HEAD = ("# The edit gates: an edit tool or a shell write to a file below i
               "# one line a path or pattern, relative to this checkout's top.\n")
 ATTRIBUTES = ".gitattributes"
 MERGE_LINE = "spec/log.jsonl merge=union"
-# The ledger tool's folder at a checkout's top. A first `propose` is refused where it holds a
-# record file, since a repo with a ledger starts its store by `adopt`; this is the one place
-# the name is written.
-LEDGER_FOLDER = "decisions"
 PLACEHOLDER = ("Replace this line with one line a statement, `- %d.1 sentence` holding one "
                "RFC 2119 keyword, closed by `(rewords A.B)` or `(replaces A.B)` where it "
                "takes another's place, or `- retires A.B`, closed by `(unbuilt)` where A.B "
@@ -702,20 +698,6 @@ def check_draft(state, text, rules):
     return parsed, speclog.check_accept(state, parsed, rules=rules)
 
 
-def ledger_refusal(store):
-    """A first `propose` is refused where the ledger folder at the top holds a file
-    `[0-9]*.md`, since such a repo starts its store by `adopt`; its listing alone is read."""
-    folder = os.path.join(store.top, LEDGER_FOLDER)
-    try:
-        names = os.listdir(folder) if os.path.isdir(folder) else ()
-    except OSError:
-        names = ()
-    if any(speclog.RECORD_FILE.match(name) for name in names):
-        raise Refusal("propose: the checkout at %s has a ledger with records, and a repo with "
-                      "a ledger starts its spec store by `agentik spec adopt`; nothing written"
-                      % shown(store.top), "has_ledger")
-
-
 def cmd_propose(store, opts, out, err):
     drafting = bool(opts["statements"] or opts["retires"])
     if opts["renumber"] is not None:
@@ -731,9 +713,6 @@ def cmd_propose(store, opts, out, err):
     statements = [flag_value(value, "propose", "--statement") for value in opts["statements"]]
     retires = [flag_value(value, "propose", "--retires") for value in opts["retires"]]
     date = today()
-    first = not store.exists()
-    if first:
-        ledger_refusal(store)
     rules, codes = vocabulary(store, "propose") if drafting else ([], [])
     parsed = None
     with held(store, "propose", err):
