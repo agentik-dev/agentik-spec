@@ -151,7 +151,8 @@ class Move:
         last_source = self._check_log(export["log"])
         for number, item in sorted(adrs.items()):
             why = ("prose" if item["prose"] else "rejected" if item["status"] == "rejected"
-                   else None if item["statements"] or item["retires"] else "no statement")
+                   else None if item["statements"] or item["retires"]
+                   or number in self.touched else "no statement")
             if why:
                 self.skipped.append((number, why))
                 continue
@@ -169,9 +170,11 @@ class Move:
         self.view = speclog.live_view(self._front(export, top), self.state)
 
     def _check_log(self, log):
-        """{N: the source of ADR N's last log line that has one}; a Refusal for a line out of
-        place, a ledger line of an ADR `adrs` lacks, and an ADR with a record and no line."""
-        last, logged = {}, set()
+        """{N: the source of ADR N's last log line that has one}, and `touched`, the ADRs a
+        log line of which adds or retires a statement, as one converted to no statement; a
+        Refusal for a line out of place, a ledger line of an ADR `adrs` lacks, and an ADR with
+        a record and no line."""
+        last, logged, self.touched = {}, set(), set()
         for index, item in enumerate(log, 1):
             if item["line"] != index:
                 raise _refuse("log[%d]: its line is %d, where the export holds every line of "
@@ -187,6 +190,8 @@ class Move:
             logged.add(number)
             if isinstance(event.get("source"), str):
                 last[number] = event["source"]
+            if event["event"] != "reject" and (event.get("adds") or event.get("retires")):
+                self.touched.add(number)
         for number, item in sorted(self.adrs.items()):
             if number not in logged and not item["prose"] and item["status"] != "rejected" \
                     and (item["statements"] or item["retires"]):

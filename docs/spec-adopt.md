@@ -43,6 +43,8 @@ number.
   each `- retires A.B`, with `(unbuilt)` where it was never built; an imported ADR's whole
   statement is written `- N.0 text`. `## Coverage` holds the ADR's coverage text where it has one.
   An ADR in prose, a rejected one and one with no statement get no record; the output names them.
+  An ADR converted to no statement, whose log lines add and retire statements, gets a record
+  that holds its coverage alone.
 - **The log.** The export's log is replayed in order. An `accept`, `import` or `convert` line of
   an ADR that got a record becomes one `adopt` line; a `reject` line, the import's `migrate`
   line and a line of an ADR with no record become none. A milestone's open and accept lines are
