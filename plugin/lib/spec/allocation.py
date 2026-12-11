@@ -499,6 +499,7 @@ STATES = (("allocated", "allocated"), ("choices", "by choices alone"),
           ("deferred", "deferred"), ("proposal", "to a proposal"), ("held", "held"),
           ("owed", "owed"))
 BY = {"rewords": "reworded as", "replaces": "replaced by"}
+KINDS = ("rewords", "replaces", "retires", "unbuilt")
 
 
 def parse_check(argv):
@@ -528,6 +529,14 @@ def parse_check(argv):
     return (words[0] if words else None), files, as_json
 
 
+def _by_form(by):
+    """Whether a `removed` entry's `by` is of the schema's form: its `record`, its `kind` and
+    the `statement` that took its place, or null."""
+    return isinstance(by, dict) and type(by.get("record")) is int \
+        and by.get("kind") in KINDS \
+        and (by.get("statement") is None or isinstance(by["statement"], str))
+
+
 def _list_of(name, data):
     """One statements list's (repo, {id: statement}, {id: by} or None), from its bytes."""
     shown = "standard input" if name == "-" else reqlint.shown(name, None)
@@ -536,11 +545,11 @@ def _list_of(name, data):
     except (UnicodeDecodeError, ValueError, RecursionError):
         raise Refusal("%s is not JSON" % shown, "bad_statements")
     good = isinstance(obj, dict) and obj.get("schema") == STATEMENTS_SCHEMA \
-        and isinstance(obj.get("repo"), str) and re.match(r"^%s\Z" % _REPO, obj["repo"]) \
+        and obj.get("ok") is True and isinstance(obj.get("repo"), str) and re.match(r"^%s\Z" % _REPO, obj["repo"]) \
         and isinstance(obj.get("statements"), list) \
         and all(isinstance(s, dict) and isinstance(s.get("id"), str) for s in obj["statements"]) \
         and isinstance(obj.get("removed", []), list) \
-        and all(isinstance(s, dict) and isinstance(s.get("id"), str)
+        and all(isinstance(s, dict) and isinstance(s.get("id"), str) and _by_form(s.get("by"))
                 for s in obj.get("removed", []))
     if not good:
         raise Refusal("%s is no %s object of `agentik spec statements --json`"
@@ -548,8 +557,7 @@ def _list_of(name, data):
     live = dict((s["id"], s) for s in obj["statements"])
     removed = None
     if "removed" in obj:
-        removed = dict((s["id"], s.get("by") if isinstance(s.get("by"), dict) else {})
-                       for s in obj["removed"])
+        removed = dict((s["id"], s["by"]) for s in obj["removed"])
     return obj["repo"], live, removed
 
 
@@ -606,7 +614,9 @@ def _gone_why(value, removed):
     if by.get("statement"):
         return "%s, %s %s/%s" % (value, BY.get(by.get("kind"), "replaced by"), repo,
                                  by["statement"])
-    return "%s, retired by spec record %s" % (value, by.get("record"))
+    if by.get("kind") == "unbuilt":
+        return "%s, closed unbuilt by spec record %d" % (value, by["record"])
+    return "%s, retired by spec record %d" % (value, by["record"])
 
 
 def check_key(key, items, lists):

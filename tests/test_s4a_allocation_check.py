@@ -126,6 +126,14 @@ class Row5AStatementThatLeftItsList(Check):
                          "allocation: desk: R1.1: not in force: counter/1.1, retired by spec "
                          "record 2")
 
+    def test_a_statement_closed_unbuilt_is_said_so_and_never_as_retired(self):
+        unbuilt = {"record": 2, "kind": "unbuilt", "statement": None}
+        a = self.stmts("counter", ["2.2"], {"1.1": unbuilt})
+        out = self.checked(1, "desk", "--statements", a)
+        self.assertEqual(out.splitlines()[0], "allocation: desk: R1.1: not in force: "
+                                              "counter/1.1, closed unbuilt by spec record 2")
+        self.assertNotIn("retired", out)
+
     def test_a_statement_of_a_repo_with_no_list_is_unread(self):
         a = self.stmts("counter", ["1.1", "2.2"])
         self.ok("desk", "R1.2", "--to", "counter/2.2", "--to", "till/1.1")
@@ -260,6 +268,34 @@ class Row6Places(Check):
         self.usage("--statements", "-", "--statements=-", said="reads standard input once")
         self.usage("--statements", said="--statements needs a value")
         self.usage("--defer", "x", said="no option `--defer` with --check")
+
+    def test_a_list_whose_ok_is_not_true_exits_2_on_one_line(self):
+        self.take(desk(1))
+        for ok in (False, None, 1, "true"):
+            with self.subTest(ok=ok):
+                path = self.stmts("counter", ["1.1"], name="ok.json")
+                obj = json.loads(self.read(path))
+                if ok is None:
+                    del obj["ok"]
+                else:
+                    obj["ok"] = ok
+                self.write(path, json.dumps(obj))
+                self.usage("--statements", path, said="is no agentik.spec.statements/1 object")
+
+    def test_a_removed_entry_whose_by_is_not_of_the_schemas_form_exits_2_on_one_line(self):
+        self.take(desk(1))
+        good = {"record": 2, "kind": "retires", "statement": None}
+        bys = ("spec record 2", None, [], {}, dict(good, record="2"), dict(good, record=True),
+               dict(good, kind="moves"), dict(good, kind=None), dict(good, statement=3))
+        for by in bys:
+            with self.subTest(by=by):
+                path = self.stmts("counter", ["2.2"], {"1.1": by}, name="by.json")
+                self.usage("--statements", path, said="is no agentik.spec.statements/1 object")
+        path = self.stmts("counter", ["2.2"], {"1.1": good}, name="by.json")
+        obj = json.loads(self.read(path))
+        del obj["removed"][0]["by"]
+        self.write(path, json.dumps(obj))
+        self.usage("--statements", path, said="is no agentik.spec.statements/1 object")
 
     def test_standard_input_is_read_for_dash(self):
         self.take(desk(1))

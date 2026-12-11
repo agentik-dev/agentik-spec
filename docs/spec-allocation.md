@@ -174,7 +174,7 @@ and the id; any finding is exit 1:
 | finding | when |
 |---|---|
 | `allocation: <key>: <id>: owed since revision <n>` | no line accounts for the id |
-| `allocation: <key>: <id>: not in force: <repo>/<N.K>, <what took its place>` | its line in force names a statement its repo's list lacks; under `--all` the list's `removed` says what took its place (`reworded as`, `replaced by`, or `retired by spec record <n>`), else the line says `not in <repo>'s list` |
+| `allocation: <key>: <id>: not in force: <repo>/<N.K>, <what took its place>` | its line in force names a statement its repo's list lacks; under `--all` the list's `removed` says what took its place (`reworded as`, `replaced by`, `retired by spec record <n>`, or for a statement closed unbuilt `closed unbuilt by spec record <n>`), else the line says `not in <repo>'s list` |
 | `allocation: <key>: <id>: unread: <repo>/<N.K>, no list of <repo> given` | its line in force names a statement of a repo with no list |
 
 A line in force to a deferral or to a proposal accounts for its id. A line of choices alone
@@ -207,7 +207,7 @@ words) and `unallocated` (each `repo`, `record` and `statements`).
 |---|---|
 | 0 | no finding |
 | 1 | a finding: an id owed, a statement not in force, or a statement unread |
-| 2 | a bad argument, a second key, `-` twice, or two lists of one repo; a key that is no key, has no folder or no intake log; no git checkout; a log the reader refuses, of any key of the holder, with a key given or none; a list that cannot be read, is not JSON, or is no `agentik.spec.statements/1` object |
+| 2 | a bad argument, a second key, `-` twice, or two lists of one repo; a key that is no key, has no folder or no intake log; no git checkout; a log the reader refuses, of any key of the holder, with a key given or none; a list that cannot be read, is not JSON, or is no `agentik.spec.statements/1` object: one whose `ok` is not `true`, or with a `removed` entry whose `by` is no object of a whole `record`, a `kind` (`rewords`, `replaces`, `retires` or `unbuilt`) and a `statement` that is a string or null, is none |
 
 Exit 2 prints one line on stderr; with `--json`, also the error object on stdout.
 
