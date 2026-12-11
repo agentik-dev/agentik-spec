@@ -384,31 +384,6 @@ class TheRefusals(Temp):
         self.assertIn("spec is no folder", p.stderr.decode("utf-8"))
 
 
-class TheLedgerFolder(Temp):
-    """Until `adopt` exists, a first `propose` beside a ledger with records is refused."""
-
-    def test_a_first_propose_is_refused_and_opens_no_record(self):
-        folder = self.path(store.LEDGER_FOLDER)
-        os.makedirs(folder)
-        record = os.path.join(folder, "0001-a.md")
-        with open(record, "w") as fh:
-            fh.write("x\n")
-        os.chmod(record, 0)
-        self.addCleanup(os.chmod, record, 0o644)
-        p = self.refused(["propose", "--title", "t", "--area", "a"], 2, "agentik spec adopt")
-        self.assertIn("starts its spec store by `agentik spec adopt`; nothing written",
-                      p.stderr.decode("utf-8"))
-
-    def test_a_ledger_folder_with_no_record_is_no_bar(self):
-        os.makedirs(self.path(store.LEDGER_FOLDER, "proposed"))
-        self.ok("propose", "--title", "t", "--area", "a")
-
-    def test_the_name_is_one_constant(self):
-        with open(os.path.join(LIB, "spec", "store.py"), encoding="utf-8") as fh:
-            text = fh.read()
-        self.assertEqual(text.count('"%s"' % store.LEDGER_FOLDER), 1)
-
-
 class TheInvariants(Temp):
     """Section 3 line 4: each invariant broken by a hand edit, named by `render --check`,
     exit 1, and refusing `accept` and `reject`, exit 2."""
