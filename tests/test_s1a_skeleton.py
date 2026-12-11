@@ -390,8 +390,8 @@ class Stamp(Home):
 
     def test_stamp_version_is_taken_and_must_be_above_main(self):
         self.branch_at("0.1.0", "0.1.0")
-        p = self.stamp("STAMP_VERSION=0.2.0")
-        self.assertEqual((p.returncode, self.manifest()), (0, "0.2.0"), p.stderr)
+        p = self.stamp("STAMP_VERSION=0.2.1")
+        self.assertEqual((p.returncode, self.manifest()), (0, "0.2.1"), p.stderr)
         self.manifest("0.1.0")
         p = self.stamp("STAMP_VERSION=0.1.0")
         self.assertEqual((p.returncode, self.manifest()), (2, "0.1.0"))

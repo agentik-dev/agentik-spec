@@ -38,7 +38,7 @@ NAMES = tuple(name for name, _ in VERBS)
 EXITS = (
     "exit codes:",
     "  0  done (warnings pass)",
-    "  1  a check failed",
+    "  1  lint: a finding refused; doctor: a check failed",
     "  2  usage: an unknown verb or option",
     "  3  a check that could not be read, and none failed",
 )
@@ -80,7 +80,7 @@ DETAIL = {
 
 def top_help():
     lines = [
-        "%s %s: product requirements taken in, each one followed to the tests that prove it"
+        "%s %s: checks the form of a product requirements file, format requirements/1"
         % (TOOL, VERSION),
         "",
         "usage: %s <verb> [options]" % SHOWN,

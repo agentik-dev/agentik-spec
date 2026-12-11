@@ -18,7 +18,7 @@ A requirements file and the tests of a product drift apart: a requirement is cha
 
 ## What it does
 
-Version 0.2.0 has the format and its lint:
+Version 0.2 has the format and its lint:
 
 - the page [docs/requirements-1.md](docs/requirements-1.md), which states the format for a product-side reader: the front matter, the sections, a requirement group, how a sentence is read, every rule by name, and a whole example file;
 - `plugin/lib/reqlint.py`, the lint: one file on the standard library alone, which a product's repository may carry, pinned by its SHA-256 in `plugin/lib/reqlint.sha256`;
@@ -41,7 +41,7 @@ The two lines at the top install the plugin, which runs without the terminal com
 |---|---|
 | `agentik spec --help` | lists the verbs and the exit codes |
 | `agentik spec lint <file> [--history <log>] [--json]` | checks a requirements file's form, one line a finding |
-| `agentik spec --version` | prints `agentik-spec 0.2.0` |
+| `agentik spec --version` | prints `agentik-spec` and the version `plugin.json` holds |
 | `agentik spec describe --json` | prints what the suite reads of the tool, one `agentik.describe/1` object |
 | `agentik spec doctor [--json]` | checks this machine for the tool, one row a check |
 | `agentik spec install-cli [--prefix P]` | places the command on PATH |
@@ -52,7 +52,7 @@ Exit codes: 0 done, 1 a check failed (for `lint`, a finding refused), 2 usage (a
 
 ## Design of record
 
-The suite's design record for this tool sets its place in the suite and its build order; this repository's own rules are its ADR ledger at the repository's top, which the suite's ledger tool renders. It holds one draft ADR, under `decisions/proposed/`, which the owner has not accepted yet.
+The suite's design record for this tool sets its place in the suite and its build order; this repository's own rules are its ADR ledger at the repository's top, which the suite's ledger tool renders. It holds one draft ADR, which the owner has not accepted yet.
 
 ## Tests
 
@@ -71,7 +71,7 @@ The repository follows the suite's layout: the plugin under `plugin/`, its code 
 
 ## Status
 
-Status: version 0.2.0. The format, its page and its lint; the intake comes next.
+Status: version 0.2. The format, its page and its lint; the intake comes next.
 
 ## Layout
 
