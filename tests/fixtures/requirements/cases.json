@@ -640,6 +640,13 @@
    ]
   },
   {
+   "name": "a quality read on its normal form, a tab and a no-break space between its parts",
+   "file": "pass/quality-tab.md",
+   "history": null,
+   "exit": 0,
+   "findings": []
+  },
+  {
    "name": "spaces and tabs at a line's end",
    "file": "pass/trailing-space.md",
    "history": null,
