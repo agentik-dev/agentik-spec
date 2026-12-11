@@ -1,9 +1,10 @@
 ---
 adr: 1
 title: The requirements file is the product side's, and its lint is one file
-status: proposed
+status: accepted
 area: Format
 date: 2026-12-10
+source: the owner's word, given in agentik-hq session 2026-12-10-14 through the batch and recorded in agentik-hq history/sittings/2026-12-10-14.md
 ---
 # ADR 1: The requirements file is the product side's, and its lint is one file
 
