@@ -321,3 +321,33 @@ class TheAnswers(Fixtures):
         found = reqlint.lint(reqlint.parse(other), history, lines)
         self.assertEqual([(f["rule"], f["id"]) for f in found], [("answered", "P1")])
         self.assertEqual(reqlint.lint(rev2, None, lines), [])
+
+
+class ThePage(Fixtures):
+    """The format's page holds each refusal's words and the option."""
+
+    def test_the_page_holds_each_refusal_the_fixtures_give(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(REQLINT)), os.pardir, "docs",
+                               "requirements-1.md"), encoding="utf-8") as fh:
+            page = fh.read()
+        self.assertIn("reqlint.py <file> [--history <log>] [--proposals <log>] [--json]", page)
+        for name, (_, want) in sorted(TABLE.items()):
+            if not want or name == "taken-as-absent":
+                continue
+            folder = os.path.join(ANSWERS, name)
+            code, out, err = self.lint(
+                os.path.join(folder, folder_file(os.path.join(self.fx, folder))), "--json",
+                "--history", os.path.join(folder, "intake.jsonl"),
+                "--proposals", os.path.join(folder, "proposals.jsonl"))
+            for f in json.loads(out)["findings"]:
+                with self.subTest(name, message=f["message"]):
+                    said = f["message"].replace("`answered: The lead is told by phone.`",
+                                                "`<answer>`")
+                    self.assertIn("`` %s ``" % said, page)
+
+    def test_the_help_names_the_option(self):
+        code, out, err = self.lint("--help")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith(
+            "usage: reqlint.py <file> [--history <log>] [--proposals <log>] [--json]\n"), out)
+        self.assertIn("With --proposals it reads the\nkey's proposals log", out)

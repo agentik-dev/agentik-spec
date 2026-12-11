@@ -124,6 +124,8 @@ The lint reads goals, non-goals, sentences and qualities for these, as whole wor
 
 The lint reads `key`, `revision`, `ids`, `groups` and `removed` of every line, and refuses an id of `ids` or `groups` that is neither in the file nor on a removed line (its own or its group's), an id of `removed` whose removed line is gone, and an id of `removed` that the file defines again. So a reworded sentence, a raised priority, a text restored to an earlier wording or a sentence's text moved to a new id all pass; a renumbered group does not. An empty log passes. A log that cannot be read, a blank line inside it, a line that is no object of that format, a line with no `revision` from 1 to 999999999, or a line of another key stops the lint with exit 2, and the message names the line; the newline that ends the last line is no blank line. A line's key is compared with the file's only where the file's key has the right form, so a file with a bad key shows its `key` finding. A `history-missing` or `history-removed-line` finding is placed on the line of `## Removed`, or on the file's last line where it has no such section; a `history-reused` finding is placed on the line that defines the id again. A log's bytes are given under [The log line](#the-log-line). [examples/queue.intake.jsonl](examples/queue.intake.jsonl) is revision 1's line of the example file.
 
+`reqlint.py <file> --proposals <log>`, alone or beside `--history`, also reads the key's proposals log, format `agentik.spec-proposal/1` (see [spec-proposals.md](spec-proposals.md)), and checks each line of `## Answered` against it and against the history input (see [Every rule](#every-rule)). Of each line it reads `format`, `key` and `id`; of a record, `against` and `proposed`; of a close, `closed`, `as` and `text`. A line that holds `closed` is a close, any other a record. A log that cannot be read stops the lint with exit 2, and the message names the line, where a line is not UTF-8, is blank, is not JSON, is no object of that format, is of another key (compared as for the intake log), has no id of the form `P<n>`, is a close with a word not of `taken`, `answered`, `declined` and `removed` or with an `as` or `text` that is no text, or is a record whose `against` is no list of ids or whose `proposed` is neither text nor null. The tool's own reader of the log, which its writers use, refuses more. An answer is compared as an intake line holds it, the text after `- P<n>: `. With no proposals log the lint checks an answer line's form alone, and every output is as it was before this input.
+
 ## Digests
 
 `--json` prints a digest for each id and each group of a file that passes; the intake writes them in the log and compares them with the log's last line (see [The delta](#the-delta)). The lint compares none of them.
@@ -148,7 +150,7 @@ A warning reads `<file>:<line>: warning: <rule>: <message>`. A file that passes 
 |---|---|
 | 0 | nothing refused; warnings pass |
 | 1 | one or more findings refused |
-| 2 | usage: a bad argument, or a file or log that cannot be read, or a file that is not UTF-8. One line on stderr; with `--json`, also `{"schema": "agentik.reqlint/1", "ok": false, "tool": "spec", "error": {"code": ..., "message": ..., "remedy": null}}` on stdout, where `code` is `usage` for a bad argument, `bad_file` for a file or log that cannot be opened or is not UTF-8, and `bad_log` for a log whose text cannot be read as intake lines |
+| 2 | usage: a bad argument, or a file or log that cannot be read, or a file that is not UTF-8. One line on stderr; with `--json`, also `{"schema": "agentik.reqlint/1", "ok": false, "tool": "spec", "error": {"code": ..., "message": ..., "remedy": null}}` on stdout, where `code` is `usage` for a bad argument, `bad_file` for a file or log that cannot be opened or a requirements file or intake log that is not UTF-8, and `bad_log` for a log whose text cannot be read as intake lines or as proposals lines |
 
 ## Every rule
 
@@ -181,7 +183,7 @@ A rule's name is the name a finding carries.
 | `term` | refused | a term in another form, with an empty definition, or given twice (letter case ignored) |
 | `question` | refused | a question in another form, with no id in its brackets, or a `?<n>` given twice |
 | `question-id` | refused | a question names an id that the file does not define, a removed id among them |
-| `answered` | refused | an answer in another form, with an empty text or reason, a `P<n>` given twice, or `taken as` an id the file does not define as a sentence |
+| `answered` | refused | an answer in another form, with an empty text or reason, a `P<n>` given twice, or `taken as` an id the file does not define as a sentence; given a proposals log, an answer the log does not allow (below) |
 | `removed` | refused | a removed line in another form, with an empty reason, an id given twice, or a `?` or `P` id |
 | `removed-present` | refused | a removed id that the file also defines |
 | `phrase` | refused | `and/or`, `etc`, `TBD`, `as appropriate` or `if possible` |
@@ -192,11 +194,28 @@ A rule's name is the name a finding carries.
 | `history-removed-line` | refused | an id the log lists as removed whose removed line is gone |
 | `history-reused` | refused | an id the log lists as removed, or a sentence of such a group, defined in the file again |
 
+Given a proposals log, `answered` also refuses an answer line, one finding a line, placed on the line and naming the proposal; a line the rule refused already for `taken as` an id the file does not define gets no second one:
+
+| the line | refused when | the finding says |
+|---|---|---|
+| any | the log holds no line of the proposal | `` P9 is not in the proposals log `` |
+| any | the log holds the proposal closed `removed` | `` P4 is closed `removed`: no answer line is given for it `` |
+| any | the log holds it closed, and the line does not give the close's answer: the same word, `as` and `text` | `` P2 is closed `answered` with another answer: give its answer or drop the line `` |
+| any | the first line of the history input that answers it gives another answer | `` P2 is answered at revision 2 by `<answer>`: give that answer or drop the line `` |
+| `taken` | the proposal has no proposed sentence | `` P4 has no proposed sentence to take: write `answered` `` |
+| `taken` | it names no id | `` P3 names no id to take its sentence: write `taken as <sentence>` for a new sentence, or `answered` `` |
+| `taken` | it names an id the file does not define | `` P1 names R1.2, which the file does not define: write `answered` `` |
+| `taken` | an id it names has a digest that is not the proposed sentence's | `` R1.2's text is not the proposed sentence of P1: write `answered` `` |
+| `taken as S` | the proposal names an id | `` P1 names R1.2, so it is not `taken as` a new sentence: write `taken` or `answered` `` |
+| `taken as S` | a line of the history input holds S | `` P3 is taken as R1.1, which revision 1 holds: `taken as` names a new sentence `` |
+
+A line that gives the same answer as the close, or as the first line of the history input that answers the proposal, passes with no other check, so it may stay in the file after the proposal closes. `taken` of a proposal that names one id is the same answer as a close `taken` `as` that id. `answered` and `declined` of an open proposal pass.
+
 ## Carrying reqlint.py
 
 A product-side repository may run the lint without this tool. Copy `plugin/lib/reqlint.py` of a release into the repository, and the line of `plugin/lib/reqlint.sha256` beside it, with the path in the line changed to where the copy stands. `shasum -a 256 -c reqlint.sha256` then proves the copy is the release's file, byte for byte; a check can run it before the lint. To move to a later release, copy both files again.
 
-`reqlint.py --version` prints `reqlint requirements/1`: the format the copy reads, not a release number. Two copies are told apart by their sums. The copy imports nothing but the standard library, writes nothing, and runs as `/usr/bin/python3 reqlint.py <file> [--history <log>] [--json]`.
+`reqlint.py --version` prints `reqlint requirements/1`: the format the copy reads, not a release number. Two copies are told apart by their sums. The copy imports nothing but the standard library, writes nothing, and runs as `/usr/bin/python3 reqlint.py <file> [--history <log>] [--proposals <log>] [--json]`.
 
 ## The intake
 

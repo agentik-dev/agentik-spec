@@ -82,15 +82,18 @@ VAGUE = tuple((word, re.compile(r"\b%s\b" % word, re.IGNORECASE))
               for word in ("some", "about", "fast", "easy"))
 SPAN = re.compile(r"`([^`]+)`")
 
-HELP = """usage: reqlint.py <file> [--history <log>] [--json]
+HELP = """usage: reqlint.py <file> [--history <log>] [--proposals <log>] [--json]
        reqlint.py --help | --version
 
 Checks the form of a requirements file of format requirements/1: its front matter, its
 sections, its ids, each requirement group, each sentence and the phrases it refuses or warns
 of. With --history it reads an intake log (agentik.spec-intake/1) and refuses an id that left
-the file without a `## Removed` line, or came back after one. It prints one line a finding,
-in line order, then one closing line; --json prints one agentik.reqlint/1 object instead. It
-writes nothing.
+the file without a `## Removed` line, or came back after one. With --proposals it reads the
+key's proposals log (agentik.spec-proposal/1) and refuses an answer line the log does not
+allow: a proposal it does not hold, one closed or answered before by another answer, one
+closed as removed, or a `taken` or `taken as` that does not fit the proposal. It prints one
+line a finding, in line order, then one closing line; --json prints one agentik.reqlint/1
+object instead. It writes nothing.
 
 exit codes:
   0  nothing refused (warnings pass)
