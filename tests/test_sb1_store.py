@@ -467,6 +467,13 @@ class TheInvariants(Temp):
             "accept", rec.parse(text), text, DATE, SOURCE)) + "\n")
         self.check("spec record 4: removes 1.2, which spec record 2 removes already")
 
+    def test_i4_a_removal_logged_before_the_accept_line_of_what_it_removes(self):
+        lines = self.read("spec", "log.jsonl").split("\n")
+        self.assertEqual(len(lines), 3)
+        self.write("spec/log.jsonl", "\n".join([lines[1], lines[0], lines[2]]))
+        self.check("spec record 2: its line log.jsonl:1 comes before spec record 1's accept "
+                   "line log.jsonl:2, yet it removes 1.1, 1.2")
+
     def test_i5_a_hand_edit_of_the_view(self):
         self.edit("SPEC.md", "- 2.2", "- 2.3")
         self.check("SPEC.md: it differs from its render")
