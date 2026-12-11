@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -29,6 +30,16 @@ CUT = ("import os, sys\nfrom spec import status\n"
        "def cut(a, b):\n    raise KeyboardInterrupt\n"
        "os.replace = cut\n"
        "sys.exit(status.main(sys.argv[1:], sys.stdout, sys.stderr))\n")
+# the second temp file of a run cannot be made
+NO_SECOND_TEMP = ("import errno, os, sys\nfrom spec import intake, status\n"
+                  "made, real = [], intake._temp\n"
+                  "def temp(folder, name):\n"
+                  "    made.append(folder)\n"
+                  "    if len(made) == 2:\n"
+                  "        raise OSError(errno.ENOSPC, 'No space left on device')\n"
+                  "    return real(folder, name)\n"
+                  "intake._temp = temp\n"
+                  "sys.exit(status.main(sys.argv[1:], sys.stdout, sys.stderr))\n")
 
 
 def fixture(name):
@@ -177,6 +188,39 @@ class Refusals(File):
         lists = with_lists(self.load("unread") + self.desk())
         self.refused_write(["--write"] + lists, "the repo `till-app`")
         self.assertFalse(os.path.lexists(self.path("loans")))
+
+    def two_old_files(self):
+        """The keys `bakery` and `loans`, each with an old `STATUS.md`; the lists' words."""
+        lists = with_lists(self.load("proven") + self.desk())
+        for key in (KEY, "loans"):
+            self.write(self.path(key), b"the old file\n")
+        return lists
+
+    def test_a_second_key_whose_file_is_immutable_writes_neither(self):
+        lists = self.two_old_files()
+        path = self.path("loans")
+        try:
+            os.chflags(path, stat.UF_IMMUTABLE)
+        except (AttributeError, OSError) as exc:
+            self.skipTest("the immutable flag cannot be set here: %s" % exc)
+        self.addCleanup(os.chflags, path, 0)
+        said = self.refused_write(["--write"] + lists, "requirements/loans/STATUS.md")
+        self.assertEqual(said, "status: cannot write requirements/loans/STATUS.md: it is "
+                               "flagged immutable or append-only\n")
+        self.assertEqual(self.read(self.path()), b"the old file\n")
+
+    def test_a_temp_file_that_cannot_be_made_for_the_second_key_writes_neither(self):
+        lists = self.two_old_files()
+        before = self.snapshot()
+        p = subprocess.run([sys.executable, "-c", NO_SECOND_TEMP, "--write"] + lists,
+                           cwd=self.repo,
+                           env=dict(self.env, PYTHONDONTWRITEBYTECODE="1",
+                                    PYTHONPATH=os.path.join(ROOT, "plugin", "lib")),
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        self.assertEqual((p.returncode, p.stdout, p.stderr),
+                         (2, b"", b"status: cannot write requirements/loans/STATUS.md "
+                                  b"(No space left on device)\n"))
+        self.assertEqual(self.snapshot(), before)
 
 
 class Harmless(File):

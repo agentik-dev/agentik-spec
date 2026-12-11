@@ -102,8 +102,13 @@ in force that names a repo with no list given (`key `<key>`: a line in force nam
 `<repo>`, and no list of it is given; give it with --statements`); a `STATUS.md` that is a link
 (`requirements/<key>/STATUS.md is a link; status writes a file of its own there`) or no file
 (`... is not a file`); a folder that cannot be written (`cannot write
-requirements/<key>/STATUS.md: its folder cannot be written`). A write that fails after these is
-`cannot write requirements/<key>/STATUS.md (<why>)` and leaves the old file and no temp file.
+requirements/<key>/STATUS.md: its folder cannot be written`); a file that would change, or its
+folder, flagged immutable or append-only, read from its flags without a write (`cannot write
+requirements/<key>/STATUS.md: it is flagged immutable or append-only`, or `its folder is`).
+Then every key's temp file is written, and only when all of them stand are they renamed; a temp
+file that cannot be made or written is `cannot write requirements/<key>/STATUS.md (<why>)`,
+removes the temp files already made, and writes no key. Only a rename that fails after an
+earlier rename can leave that earlier key written, and a second run completes it.
 Each key written prints `status: wrote requirements/<key>/STATUS.md`, and each left as it was
 `status: requirements/<key>/STATUS.md is current`.
 

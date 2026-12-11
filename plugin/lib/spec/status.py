@@ -14,7 +14,8 @@ with neither `--json` nor `--write` it prints each key's `STATUS.md` bytes, and 
 `--write` writes `requirements/<key>/STATUS.md` of each key whole (a temp file in its folder,
 then a rename) where its bytes differ, after every key's refusals are passed: a line in force
 that names a repo with no list given, a `STATUS.md` that is a link or no file, a folder that
-cannot be written.
+cannot be written, a file or folder flagged immutable or append-only; then every key's temp
+file is made, and only then are they renamed.
 
 `--check` is its own form: for each `requirements/*.md` of the records holder found from the
 working folder, in name order, it reads the front matter up to its closing `---` and no
@@ -28,6 +29,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import sys
 
 import reqlint
@@ -47,6 +49,10 @@ NAME = "STATUS.md"
 # a cell's text made harmless: a backslash, `|`, a backquote and `<` escaped, a line break a space
 CELL = str.maketrans({"\\": "\\\\", "|": "\\|", "`": "\\`", "<": "&lt;", "\n": " ",
                       "\r": " "})
+# the flags that keep a rename from replacing a file (absent where the system has none)
+HELD = 0
+for _flag in ("UF_IMMUTABLE", "SF_IMMUTABLE", "UF_APPEND", "SF_APPEND"):
+    HELD |= getattr(stat, _flag, 0)
 
 
 def read_front(path):
@@ -384,33 +390,67 @@ def current(path):
         return None
 
 
+def replaceable(path, shown):
+    """A Refusal where a flag of the file or of its folder (immutable or append-only, read by
+    `lstat`, nothing written) keeps a rename from replacing the file."""
+    for where, what in ((path, "it is"), (os.path.dirname(path), "its folder is")):
+        try:
+            flags = getattr(os.lstat(where), "st_flags", 0)
+        except OSError:
+            continue
+        if flags & HELD:
+            raise Refusal("cannot write %s: %s flagged immutable or append-only"
+                          % (shown, what), "bad_place")
+
+
+def failed(shown, exc):
+    return Refusal("cannot write %s (%s)" % (shown, exc.strerror or exc.__class__.__name__),
+                   "bad_place")
+
+
+def write_all(changed):
+    """Each `(path, data, shown)` of `changed` written whole: every temp file made in its
+    folder first, then the renames; a temp file that cannot be made or written removes those
+    already made, so no file is written. Only a rename that fails after an earlier one leaves
+    that earlier file written; the temp files not renamed are removed on any failure."""
+    from . import intake
+    staged, done = [], 0
+    try:
+        for path, data, shown in changed:
+            try:
+                fd, tmp = intake._temp(os.path.dirname(path), NAME)
+            except OSError as exc:
+                raise failed(shown, exc)
+            staged.append((tmp, path, shown))
+            try:
+                try:
+                    view = memoryview(data)
+                    while view:
+                        view = view[os.write(fd, view):]
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+            except OSError as exc:
+                raise failed(shown, exc)
+        for tmp, path, shown in staged:
+            try:
+                os.replace(tmp, path)
+            except OSError as exc:
+                raise failed(shown, exc)
+            done += 1
+    except BaseException:
+        for tmp, _path, _shown in staged[done:]:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        raise
+
+
 def write_whole(path, data, shown):
     """`data` written to `path` whole: a temp file in its folder, then a rename; the temp file
     removed on any failure."""
-    from .intake import _temp
-    try:
-        fd, tmp = _temp(os.path.dirname(path), NAME)
-    except OSError as exc:
-        raise Refusal("cannot write %s (%s)" % (shown, exc.strerror or exc.__class__.__name__),
-                      "bad_place")
-    try:
-        try:
-            view = memoryview(data)
-            while view:
-                view = view[os.write(fd, view):]
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        os.replace(tmp, path)
-    except BaseException as exc:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        if isinstance(exc, OSError):
-            raise Refusal("cannot write %s (%s)" % (
-                shown, exc.strerror or exc.__class__.__name__), "bad_place")
-        raise
+    write_all([(path, data, shown)])
 
 
 def run_states(argv, stdin):
@@ -455,14 +495,16 @@ def run_states(argv, stdin):
                           "given; give it with --statements" % (k, missing[0]),
                           "bad_statements")
     targets = [(k, target_of(place, k), text) for k, place, text in texts]
-    said_ = []
+    said_, changed = [], []
     for k, path, text in targets:
         data, shown = text.encode("utf-8"), "requirements/%s/%s" % (k, NAME)
         if current(path) == data:
             said_.append("status: %s is current\n" % shown)
             continue
-        write_whole(path, data, shown)
+        replaceable(path, shown)
+        changed.append((path, data, shown))
         said_.append("status: wrote %s\n" % shown)
+    write_all(changed)
     return 0, "".join(said_)
 
 
