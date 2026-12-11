@@ -39,6 +39,7 @@ LOCK_WAIT_VARIABLE = "AGENTIK_SPEC_LOCK_WAIT"
 DATE_VARIABLE = "AGENTIK_SPEC_DATE"
 GIT_TIMEOUT = 10
 TEMP_PREFIX = ".spec-"
+KEEP_PREFIX = ".spec-kept-"
 SLUG_MAX = 40
 GATES = os.path.join(".claude", "edit-gates")
 GATE_LINES = (VIEW, "%s/%s" % (FOLDER, LOG), "%s/[0-9]*.md" % FOLDER)
@@ -57,6 +58,7 @@ PLACEHOLDER = ("Replace this line with one line a statement, `- %d.1 sentence` h
 PLACEHOLDER_ANY = re.compile(r"^%s\Z" % re.escape(PLACEHOLDER).replace(r"%d", r"[1-9][0-9]*"))
 LEADING = re.compile(r"^([0-9]+)")
 DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
+NOT_UTF8 = re.compile("[\ud800-\udfff]")
 FIRST_VIEW = "---\nformat: %s\n---\n" % FORMAT
 LOCAL_ENV = ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
              "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE",
@@ -300,11 +302,72 @@ def _mode(path):
         return 0o666 & ~umask
 
 
+def _keep(real, original):
+    """A name `.spec-kept-*` beside `real` that holds its original: a hard link, so a rename
+    back gives the file its bytes, its mode and its inode, else a copy with its mode."""
+    folder = os.path.dirname(real)
+    for _ in range(100):
+        kept = os.path.join(folder, "%s%s" % (KEEP_PREFIX, os.urandom(6).hex()))
+        try:
+            os.link(real, kept)
+            return kept
+        except FileExistsError:
+            continue
+        except OSError:
+            break
+    mode = _mode(real)
+    fd, kept = tempfile.mkstemp(prefix=KEEP_PREFIX, dir=folder)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(original)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(kept, mode)
+    except BaseException:
+        _quiet_unlink(kept)
+        raise
+    return kept
+
+
+def _quiet_unlink(path):
+    try:
+        os.unlink(path)
+        return True
+    except OSError:
+        return False
+
+
+def _roll_back(targets, originals, replaced, kept):
+    """Each replaced file back from its kept name (one the write made is removed), every
+    other kept name removed; the sentences of what could not be put back."""
+    left = []
+    for index in reversed(replaced):
+        path, real = targets[index][0], targets[index][1]
+        try:
+            if originals[index] is None:
+                os.unlink(real)
+            else:
+                os.replace(kept[index], real)
+        except OSError:
+            if originals[index] is None:
+                left.append("%s is left in place, which the write made" % shown(path))
+            else:
+                left.append("%s is left changed, its original kept as %s"
+                            % (shown(path), shown(kept[index])))
+        kept.pop(index, None)
+    for name in kept.values():
+        _quiet_unlink(name)
+    return left
+
+
 def commit_texts(texts):
     """Write every `(path, text)` or none. Each text goes to a temp file `.spec-*` beside
-    its target first, then the temps replace their targets in order; on a failure the temps
-    go, each replaced file gets its bytes back (one that did not exist is removed), and a
-    Refusal names the file. A link is written through."""
+    its target first; then each target that exists is kept under a name `.spec-kept-*`
+    beside it and the temp replaces it, in order. On any failure the temps go, each replaced
+    file is renamed back from its kept name (one that did not exist is removed), and the
+    exception is raised again: an OSError as a Refusal that names the file, and names each
+    file left changed where a rollback fails too. On success the kept names go. A link is
+    written through."""
     targets, originals = [], []
     for path, text in texts:
         real = os.path.realpath(path)
@@ -318,7 +381,7 @@ def commit_texts(texts):
                           "unwritable")
         originals.append(original)
         targets.append((path, real, text))
-    temps, replaced, current = [], [], None
+    temps, replaced, kept, current = [], [], {}, None
     try:
         for path, real, text in targets:
             current = path
@@ -329,29 +392,25 @@ def commit_texts(texts):
                 handle.flush()
                 os.fsync(handle.fileno())
             os.chmod(temp, _mode(real))
-        for (path, real, _text), temp in zip(targets, temps):
+        for index, ((path, real, _text), temp) in enumerate(zip(targets, temps)):
             current = path
+            if originals[index] is not None:
+                kept[index] = _keep(real, originals[index])
             os.replace(temp, real)
-            replaced.append(real)
-    except OSError as exc:
+            replaced.append(index)
+    except BaseException as exc:
         for temp in temps:
-            try:
-                os.unlink(temp)
-            except OSError:
-                pass
-        for (_path, real, _text), original in zip(targets, originals):
-            if real not in replaced:
-                continue
-            try:
-                if original is None:
-                    os.unlink(real)
-                else:
-                    with open(real, "wb") as handle:
-                        handle.write(original)
-            except OSError:
-                pass
-        raise Refusal("%s: unwritable (%s); nothing written"
-                      % (shown(current), exc.strerror or exc), "unwritable")
+            _quiet_unlink(temp)
+        left = _roll_back(targets, originals, replaced, kept)
+        if not isinstance(exc, OSError):
+            raise
+        reason = "%s: unwritable (%s)" % (shown(current), exc.strerror or exc)
+        if left:
+            raise Refusal("%s; the rollback failed: %s; put each back by hand"
+                          % (reason, "; ".join(left)), "unwritable")
+        raise Refusal("%s; nothing written" % reason, "unwritable")
+    for name in kept.values():
+        _quiet_unlink(name)
 
 
 def _unlink(path, verb, err):
@@ -470,6 +529,10 @@ def unfilled(text):
 
 
 def one_line(value, verb, flag):
+    """`value` with its whitespace runs made one space; a Refusal where it is empty or holds
+    a byte that is not UTF-8 (a lone surrogate, as Python reads such argv bytes)."""
+    if value and NOT_UTF8.search(value):
+        raise Refusal("%s: %s holds a byte that is not UTF-8; nothing written" % (verb, flag))
     found = " ".join((value or "").split())
     if not found:
         raise Refusal("%s: %s names it on one line; nothing written" % (verb, flag))
@@ -562,13 +625,13 @@ def cmd_propose(store, opts, out, err):
                 if old and not old.endswith("\n"):
                     old += "\n"
                 texts.append((attributes, old + MERGE_LINE + "\n"))
-        for folder in (store.spec, store.drafts):
-            if not os.path.isdir(folder):
-                os.mkdir(folder)
-                made.append(folder)
         try:
+            for folder in (store.spec, store.drafts):
+                if not os.path.isdir(folder):
+                    os.mkdir(folder)
+                    made.append(folder)
             commit_texts(texts)
-        except Refusal:
+        except BaseException:
             for folder in reversed(made):
                 try:
                     os.rmdir(folder)

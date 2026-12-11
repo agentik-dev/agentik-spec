@@ -26,6 +26,7 @@ LAUNCHER = os.path.join(ROOT, "plugin", "bin", "agentik-spec")
 PAGE = os.path.join(ROOT, "docs", "spec-store.md")
 DATE = "2026-12-01"
 SOURCE = "the owner, in review"
+FROZEN_1 = "spec/0001-diagnostics-go-through-the-admin-socket.md"
 if LIB not in sys.path:
     sys.path.insert(0, LIB)
 
@@ -594,6 +595,135 @@ class TheWriter(Temp):
         self.assertEqual(self.listing(), before)
         self.assertEqual(self.ok("accept", "3", "--source", SOURCE).split("\n")[0],
                          "Recorded: spec record 3.")
+
+    def modes(self):
+        found = {}
+        for folder, dirs, files in os.walk(self.repo):
+            if folder == self.repo:
+                dirs[:] = [d for d in dirs if d != ".git"]
+            for name in files:
+                path = os.path.join(folder, name)
+                found[os.path.relpath(path, self.repo)] = os.stat(path).st_mode & 0o7777
+        return found
+
+    def temps(self):
+        return sorted(os.path.relpath(os.path.join(folder, name), self.repo)
+                      for folder, dirs, files in os.walk(self.repo)
+                      for name in files if name.startswith(store.TEMP_PREFIX))
+
+    def superseding_batch(self):
+        """Record 1 accepted and read-only; drafts 2 to 4 reword 1.1, retire 1.2 and reword
+        2.1, so the batch leaves record 1 superseded."""
+        self.first()
+        os.chmod(self.path(FROZEN_1), 0o444)
+        self.propose("Second", "Transport", "- 2.1 `x` MUST hold. (rewords 1.1)\n")
+        self.propose("Third", "Transport", "- retires 1.2\n")
+        self.propose("Fourth", "Transport", "- 4.1 `y` MUST hold. (rewords 2.1)\n")
+
+    def accept_failing(self, failing):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch("os.replace", failing):
+            code = store.main("accept", ["2", "3", "4", "--source", SOURCE, "--repo", self.repo],
+                              out, err, env=dict(self.env))
+        return code, err.getvalue()
+
+    def test_a_read_only_record_gets_its_bytes_its_mode_and_its_inode_back(self):
+        self.superseding_batch()
+        inode = os.stat(self.path(FROZEN_1)).st_ino
+        before, modes = self.listing(), self.modes()
+        real = os.replace
+
+        def failing(src, dst):
+            if os.path.basename(dst) == "log.jsonl":
+                raise OSError(13, "Permission denied")
+            return real(src, dst)
+        code, said = self.accept_failing(failing)
+        self.assertEqual(code, 2, said)
+        self.assertIn("nothing written", said)
+        self.assertEqual(self.listing(), before)
+        self.assertEqual(self.modes(), modes)
+        self.assertEqual(os.stat(self.path(FROZEN_1)).st_ino, inode)
+        self.assertEqual(self.temps(), [])
+        self.ok("render", "--check")
+
+    def test_a_restore_that_fails_names_each_file_left_changed_and_each_kept_name(self):
+        self.superseding_batch()
+        old = self.read(FROZEN_1)
+        real, failed = os.replace, []
+
+        def failing(src, dst):
+            if failed or os.path.basename(dst) == "log.jsonl":
+                failed.append(dst)
+                raise OSError(13, "Permission denied")
+            return real(src, dst)
+        code, said = self.accept_failing(failing)
+        self.assertEqual(code, 2, said)
+        self.assertNotIn("nothing written", said)
+        self.assertEqual(len(failed), 2, failed)
+        kept = self.temps()
+        self.assertEqual(len(kept), 1, kept)
+        self.assertIn(kept[0], said)
+        self.assertIn(FROZEN_1, said)
+        self.assertIn("status: superseded", self.read(FROZEN_1))
+        self.assertEqual(self.read(kept[0]), old)
+        self.assertEqual(sorted(os.listdir(self.path("spec"))),
+                         sorted([os.path.basename(FROZEN_1), "log.jsonl", "proposed"]
+                                + [os.path.basename(n) for n in kept if n.startswith("spec/")]))
+
+    def test_commit_texts_cleans_up_on_any_exception_and_raises_it_again(self):
+        self.first()
+        before = self.listing()
+        texts = [(self.path("spec", "proposed", "0002-x.md"), "fine\n"),
+                 (self.path("SPEC.md"), "T\udcff\n")]
+        with self.assertRaises(UnicodeEncodeError):
+            store.commit_texts(texts)
+        self.assertEqual(self.listing(), before)
+        real, calls = os.replace, []
+
+        def interrupted(src, dst):
+            calls.append(dst)
+            if len(calls) == 2:
+                raise RuntimeError("interrupted")
+            return real(src, dst)
+        texts = [(self.path("SPEC.md"), "changed\n"), (self.path("spec", "log.jsonl"), "x\n")]
+        with mock.patch("os.replace", interrupted), self.assertRaises(RuntimeError):
+            store.commit_texts(texts)
+        self.assertEqual(self.listing(), before)
+
+    def test_propose_removes_the_folders_it_made_on_any_failure(self):
+        before = self.listing()
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                mock.patch.object(store, "commit_texts", side_effect=RuntimeError("x")), \
+                self.assertRaises(RuntimeError):
+            store.main("propose", ["--title", "T", "--area", "A", "--repo", self.repo], out,
+                       err, env=dict(self.env))
+        self.assertEqual(self.listing(), before)
+
+
+class TheArguments(Temp):
+    """A value that is not UTF-8 is refused where it is read: exit 2, one line naming the
+    flag, and the checkout's listing and bytes as they were."""
+
+    def refused_bytes(self, argv, flag):
+        before = self.listing()
+        p = self.run_tool(*argv)
+        said = p.stderr.decode("utf-8")
+        self.assertEqual(p.returncode, 2, said)
+        self.assertNotIn("Traceback", said)
+        self.assertEqual(len(said.splitlines()), 1, said)
+        self.assertIn(flag, said)
+        self.assertEqual(self.listing(), before)
+
+    def test_each_flag_with_a_byte_that_is_not_utf8(self):
+        self.refused_bytes([b"propose", b"--title", b"T\xff", b"--area", b"A"], "--title")
+        self.refused_bytes([b"propose", b"--title", b"T", b"--area", b"A\xff"], "--area")
+        self.assertFalse(os.path.exists(self.path("spec")))
+        self.first()
+        self.propose("Second", "Transport", "- 2.1 `x` MUST hold.\n")
+        self.refused_bytes([b"reject", b"2", b"--reason", b"n\xff"], "--reason")
+        self.refused_bytes([b"accept", b"2", b"--source", b"o\xff"], "--source")
 
 
 class TheRenumber(Temp):
