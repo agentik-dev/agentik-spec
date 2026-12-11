@@ -230,6 +230,75 @@ class Line3(Base):
                       % (SA, SC, SB), out)
 
 
+class TheNewDraft(Base):
+    """R3: the new draft's number, its front matter, its check and its acceptance."""
+
+    def test_its_number_comes_after_a_draft_outside_the_batch(self):
+        self.three()
+        self.propose("Queue bound", "Queue", "- 3.1 %s\n" % SD)
+        out = self.ok("accept", "2", "--except", "2.3", "--source", SOURCE)
+        self.assertEqual(self.drafts(), ["0003-queue-bound.md", "0004-dumps-are-bounded.md"])
+        self.assertIn("Left in draft spec record 4: 4.1 (was 2.3) %s\n" % SC, out)
+        self.ok("accept", "3", "4", "--source", SOURCE)
+
+    def test_its_number_is_never_below_first_number(self):
+        self.three()
+        self.write("SPEC.md", self.read("SPEC.md").replace("format: spec/1\n",
+                                                           "format: spec/1\nfirst-number: 40\n"))
+        self.ok("accept", "2", "--except", "2.3", "--source", SOURCE)
+        self.assertEqual(self.drafts(), ["0040-dumps-are-bounded.md"])
+        self.assertIn("first-number: 40\n", self.read("SPEC.md"))
+        self.ok("render", "--check")
+
+    def test_its_front_matter_copies_the_adr_key_and_holds_no_source(self):
+        self.first()
+        self.propose(TITLE, "Transport", None, "--adr", "7")
+        rel = self.draft(2)
+        text = self.read(rel)
+        self.write(rel, text[:text.index("Replace this line")] + THREE)
+        self.ok("accept", "2", "--except", "2.2", "--except", "2.3", "--source", SOURCE)
+        made = self.read("spec", "proposed", "0003-dumps-are-bounded.md")
+        self.assertEqual(made, "---\nspec: 3\ntitle: %s\nstatus: proposed\narea: Transport\n"
+                         "date: %s\nadr: 7\n---\n# Spec record 3: %s\n\n## Statements\n"
+                         "- 3.1 %s (replaces 1.2)\n- 3.2 %s\n" % (TITLE, DATE, TITLE, SB, SC))
+        self.assertEqual(rec.parse(self.read("spec", NAME_2)).adr, 7)
+        self.ok("accept", "3", "--source", SOURCE)
+        self.assertEqual(rec.parse(self.read("spec", "0003-dumps-are-bounded.md")).adr, 7)
+
+    def test_it_is_checked_against_the_state_the_batch_leaves(self):
+        self.three()
+        self.propose("Queue bound", "Queue", "- retires 1.2\n")
+        self.refused(["accept", "2", "3", "--except", "2.2", "--source", SOURCE], 1,
+                     "accept: the draft for the statements left out of spec record 2 would be "
+                     "refused: Spec record 4 removes 1.2, which is not in force. Nothing "
+                     "written.\n")
+        self.refused(["accept", "2", "3", "--source", SOURCE], 1,
+                     "accept: Spec record 3 removes 1.2, which is not in force.")
+
+    def test_a_retired_term_in_a_cut_statement_refuses_the_batch(self):
+        self.three()
+        self.write(FILE, WINDOW)
+        rel = os.path.join("spec", "proposed", NAME_2)
+        self.write(rel, self.read(rel).replace(SC, "`spoold` MUST close the window."))
+        self.refused(["accept", "2", "--except", "2.3", "--source", SOURCE], 1,
+                     "Statement 3.1 is refused: the retired term 'window'")
+        self.refused(["accept", "2", "--source", SOURCE], 1,
+                     "accept: Statement 2.3 is refused: the retired term 'window'")
+        # the preview builds no draft, so it checks none
+        self.assertIn("left in a draft: 2.3 `spoold` MUST close the window.\n",
+                      self.ok("accept", "2", "--except", "2.3", "--preview"))
+
+    def test_a_record_with_a_coverage_section_is_refused_cut_or_not(self):
+        # the source's test of a coverage section under `--except` (d67a Fixes n9)
+        self.first()
+        self.propose(TITLE, "Transport", THREE + "\n## Coverage\n- 2.1 to 2.3: The dump.\n")
+        for argv in (["2", "--preview"], ["2", "--source", SOURCE, "--except", "2.2"],
+                     ["2", "--preview", "--except", "2.2"]):
+            with self.subTest(argv=argv):
+                self.refused(["accept"] + argv, 1, "Spec record 2 holds a `## Coverage` "
+                             "section, which only `agentik spec adopt` writes. Nothing written.")
+
+
 class TheWriter(Base):
     """R1, R3: the frozen records and the new draft in one write, all or none."""
 
