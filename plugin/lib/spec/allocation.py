@@ -385,18 +385,24 @@ def append(path, data):
     line has no newline is never appended to."""
     fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
     try:
-        size = os.fstat(fd).st_size
-        if size and os.pread(fd, 1, size - 1) != b"\n":
-            raise OSError("the log's last line has no newline at its end")
-        try:
-            if os.write(fd, data) != len(data):
-                raise OSError("the lines were written short")
-            os.fsync(fd)
-        except BaseException:
-            os.ftruncate(fd, size)
-            raise
+        append_to(fd, data)
     finally:
         os.close(fd)
+
+
+def append_to(fd, data):
+    """`data` appended to the log open at `fd` (read and write, append) in one write and
+    synced, or the log cut back to its size before; the caller closes `fd`."""
+    size = os.fstat(fd).st_size
+    if size and os.pread(fd, 1, size - 1) != b"\n":
+        raise OSError("the log's last line has no newline at its end")
+    try:
+        if os.write(fd, data) != len(data):
+            raise OSError("the lines were written short")
+        os.fsync(fd)
+    except BaseException:
+        os.ftruncate(fd, size)
+        raise
 
 
 def _answer(key, revision, written, log, lines, same):

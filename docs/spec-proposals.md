@@ -85,6 +85,14 @@ agentik spec raise <key> --kind K (--against <id>)... --from <text> --reason <te
 It finds the records holder from the working folder, takes the intake log's last revision and
 the date (the variable `AGENTIK_SPEC_DATE` where it is set) and appends one record in one write,
 as the allocation's writer does. Its id is one above the log's last record, `P1` in a new log.
+Every refusal that needs no proposals log is made first, so a refused call makes nothing. The
+write then opens the log to append (making it where it is absent), takes an exclusive `flock` on
+the log itself, reads the log again under that lock, numbers the record from its last record and
+appends and syncs it; the close of the log releases the lock. A second call at the same moment
+waits for the lock and numbers itself after the first, so two calls never give one id, and the
+wait is never a refusal. No lock file is made. A log the reader refuses under the lock is exit 2
+with nothing written, and a log the call made a moment before is removed again when it refuses
+or fails.
 An id given twice counts once. `--reason` is collapsed to one line: each of its lines trimmed of
 spaces, the empty ones dropped, the rest joined by one space. `--proposed` is checked by the
 lint's own reading of a requirement sentence, its five steps and its phrases; a finding the lint
@@ -97,7 +105,9 @@ The plain output is one line:
 raise: queue revision 1: P1 appended to requirements/queue/proposals.jsonl
 ```
 
-with `would be appended` under `--dry-run`, which runs every check and writes nothing. `--json`
+with `would be appended` under `--dry-run`, which runs every check, takes no lock and writes
+nothing: the id it names is the next one as the log stood, and a write by another call may take
+it first. `--json`
 prints one object, schema `agentik.spec.raise/1`: `schema`, `ok`, `tool`, `key`, `revision`,
 `written` (false under `--dry-run`), `log` (the absolute path) and `record`, the record as an
 object.

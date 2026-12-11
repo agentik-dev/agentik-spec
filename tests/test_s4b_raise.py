@@ -6,12 +6,16 @@ under its temp folder, with the user's git configuration switched off. Each refu
 temp folder's listing and bytes as they were.
 """
 
+import fcntl
 import io
 import json
 import os
+import shutil
+import subprocess
+import time
 from unittest import mock
 
-from tests.test_s2_intake import desk
+from tests.test_s2_intake import LAUNCHER, desk
 from tests.test_s4a_allocation_write import Desk
 from tests.test_s4b_proposals_reader import props
 
@@ -275,3 +279,89 @@ class CutShort(Raise):
         self.assertEqual((code, out.buffer.getvalue()), (2, b""))
         self.assertIn(b"cannot append to the proposals log", err.buffer.getvalue())
         self.assertEqual(self.read(self.plog), good)
+
+
+class AtOnce(Raise):
+    """Calls of `raise` at once: the lock on the proposals log numbers each after the other."""
+
+    ARGV = ("raise", "desk", "--kind", "remark", "--from", "a", "--reason", "b")
+
+    def started(self, cwd):
+        return subprocess.Popen([LAUNCHER] + list(self.ARGV), cwd=cwd,
+                                env=dict(self.env, AGENTIK_SPEC_DATE=DATE),
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE)
+
+    def ended(self, ps):
+        found = []
+        for p in ps:
+            out, err = p.communicate(timeout=60)
+            self.assertEqual((p.returncode, err), (0, b""), out)
+            found.append(out.decode("utf-8").split(": ")[2].split(" ")[0])
+        return found
+
+    def test_twenty_pairs_at_once_each_give_two_ids(self):
+        self.take(desk(1))
+        for k in range(20):
+            with self.subTest(pair=k):
+                top = os.path.join(self.tmp, "pair%d" % k)
+                shutil.copytree(self.repo, top, symlinks=True)
+                said = self.ended([self.started(top), self.started(top)])
+                self.assertEqual(sorted(said), ["P1", "P2"])
+                log = os.path.join(top, "requirements", "desk", "proposals.jsonl")
+                self.assertEqual([x["id"] for x in self.p.read_log(log, "desk")], ["P1", "P2"])
+                p = self.run_tool("allocation", "--check", "--json", "desk", cwd=top)
+                self.assertEqual(p.stderr, b"")
+                obj = json.loads(p.stdout)
+                self.assertEqual([x["id"] for x in obj["keys"][0]["proposals"]], ["P1", "P2"])
+
+    def test_eight_at_once_give_p1_to_p8_with_no_line_lost_or_torn(self):
+        self.take(desk(1))
+        said = self.ended([self.started(self.repo) for _ in range(8)])
+        want = ["P%d" % n for n in range(1, 9)]
+        self.assertEqual(sorted(said, key=lambda x: int(x[1:])), want)
+        lines = self.read(self.plog).split(b"\n")
+        self.assertEqual(lines.pop(), b"")
+        self.assertEqual(lines, [self.p.record_bytes("desk", id_, 1, DATE, "remark", [], "a",
+                                                     "b", None)[:-1] for id_ in want])
+
+    def test_a_call_waits_on_a_held_lock_then_writes_the_next_id(self):
+        self.take(desk(1))
+        self.raised("--kind", "remark", "--from", "a", "--reason", "b")
+        before = self.read(self.plog)
+        fd = os.open(self.plog, os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            p = self.started(self.repo)
+            time.sleep(0.5)
+            self.assertIsNone(p.poll())
+            self.assertEqual(self.read(self.plog), before)
+        finally:
+            os.close(fd)
+        self.assertEqual(self.ended([p]), ["P2"])
+        self.assertEqual([x["id"] for x in self.records()], ["P1", "P2"])
+
+    def test_refusals_on_a_key_with_no_log_make_none(self):
+        self.take(desk(1))
+        for code, argv in ((1, ("--kind", "question", "--against", "R9.9")),
+                           (1, ("--kind", "uncovered", "--proposed", "The desk prints.")),
+                           (2, ("--kind", "wish")),
+                           (2, ("--kind", "question"))):
+            with self.subTest(argv=argv):
+                self.kept(code, "desk", *(argv + ("--from", "a", "--reason", "b")))
+                self.assertFalse(os.path.lexists(self.plog))
+
+    def test_a_write_cut_short_on_a_new_log_leaves_no_log(self):
+        self.take(desk(1))
+        before = self.snapshot()
+        real, here = os.write, os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(self.repo)
+        out, err = Sink(), Sink()
+        with mock.patch("os.write", lambda fd, data: real(fd, data[:7])):
+            code = self.p.main(["desk", "--kind", "remark", "--from", "a", "--reason", "b"],
+                               out, err, env={"AGENTIK_SPEC_DATE": DATE})
+        self.assertEqual(code, 2)
+        self.assertIn(b"cannot append to the proposals log", err.buffer.getvalue())
+        self.assertFalse(os.path.lexists(self.plog))
+        self.assertEqual(self.snapshot(), before)

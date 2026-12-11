@@ -9,12 +9,15 @@ UTF-8 as itself, one newline.
                        [--proposed SENTENCE] [--dry-run] [--json]
 
 `raise` finds the holder, the revision and the date as the allocation's writer does, and appends
-one record in one write, or nothing. The allocation line that names a proposal is the
-allocation writer's (`--proposal P<n>`), so each log has one writer. Nothing in this release
-writes a close: the intake writes it, from the release after this one.
+one record in one write, or nothing, holding an exclusive `flock` on the log from the read that
+numbers the record to the end of the append, so two calls at once never give one id. The
+allocation line that names a proposal is the allocation writer's (`--proposal P<n>`), so each
+log has one writer. Nothing in this release writes a close: the intake writes it, from the
+release after this one.
 """
 
 import collections
+import fcntl
 import json
 import os
 
@@ -209,8 +212,16 @@ def read_log(path, key):
         with open(path, "rb") as fh:
             data = fh.read()
     except OSError as exc:
-        raise Refusal("%s: cannot read the proposals log (%s)" % (
-            reqlint.shown(path, None), exc.strerror or exc.__class__.__name__), "bad_log")
+        raise _unread(path, exc)
+    return _lines_at(path, data, key)
+
+
+def _unread(path, exc):
+    return Refusal("%s: cannot read the proposals log (%s)" % (
+        reqlint.shown(path, None), exc.strerror or exc.__class__.__name__), "bad_log")
+
+
+def _lines_at(path, data, key):
     try:
         return read_lines(data, key)
     except Refusal as exc:
@@ -336,18 +347,103 @@ def _raise_answer(key, revision, written, log, record):
             "revision": revision, "written": written, "log": log, "record": record}
 
 
+def _held(path):
+    """(fd, made): the log at `path` open to append, made where absent (`made` true), under an
+    exclusive `flock` that the close of `fd` releases. A call waits for the lock as long as
+    another holds it; where the log it waited on was removed meanwhile by a maker that refused,
+    it opens the log anew."""
+    while True:
+        made = True
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_EXCL, 0o666)
+        except FileExistsError:
+            made = False
+            try:
+                fd = os.open(path, os.O_RDWR | os.O_APPEND)
+            except FileNotFoundError:
+                continue
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            st = os.fstat(fd)
+            try:
+                now = os.stat(path)
+            except FileNotFoundError:
+                now = None
+        except BaseException:
+            os.close(fd)
+            raise
+        if now is not None and (now.st_dev, now.st_ino) == (st.st_dev, st.st_ino):
+            return fd, made
+        os.close(fd)
+
+
+def _read_fd(fd, path, key):
+    """The lines of the log open at `fd`, read whole from its start."""
+    chunks, offset = [], 0
+    try:
+        while True:
+            chunk = os.pread(fd, 1 << 16, offset)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            offset += len(chunk)
+    except OSError as exc:
+        raise _unread(path, exc)
+    return _lines_at(path, b"".join(chunks), key)
+
+
+def _numbered(key, revision, lines):
+    """The id of the next record: one above the last record's, `P1` where there is none. A
+    log whose last line is above the intake's revision is refused."""
+    if lines and lines[-1]["revision"] > revision:
+        raise Refusal("%s: the proposals log's last line is at revision %d, above the intake "
+                      "log's last revision, %d; nothing written"
+                      % (key, lines[-1]["revision"], revision), "bad_log")
+    last = next((x for x in reversed(lines) if "kind" in x), None)
+    return "P%d" % (int(last["id"][1:]) + 1 if last else 1)
+
+
+def _write_record(path, key, revision, make):
+    """Under the log's lock: the log read again, the id numbered, `make(id)`'s bytes appended
+    and synced; the id and the bytes. A refusal or a failure writes nothing, and a log this call
+    made is removed again while it is empty."""
+    try:
+        fd, made = _held(path)
+    except OSError as exc:
+        raise _unwritten(path, exc)
+    done = False
+    try:
+        number = _numbered(key, revision, _read_fd(fd, path, key))
+        data = make(number)
+        try:
+            allocation.append_to(fd, data)
+        except OSError as exc:
+            raise _unwritten(path, exc)
+        done = True
+        return number, data
+    finally:
+        if made and not done:
+            try:
+                if os.fstat(fd).st_size == 0:
+                    os.unlink(path)
+            except OSError:
+                pass
+        os.close(fd)
+
+
+def _unwritten(path, exc):
+    return Refusal("%s: cannot append to the proposals log (%s)"
+                   % (reqlint.shown(path, None), exc.strerror or str(exc)), "write_failed")
+
+
 def run_raise(argv, env):
-    """(exit, stdout text, stderr text); raises Refusal for exit 2."""
+    """(exit, stdout text, stderr text); raises Refusal for exit 2. Every refusal that needs no
+    proposals log comes first; the write then holds the log's lock from its read to its sync."""
     key, kind, ids, from_, reason, proposed, dry, as_json = parse_raise(argv)
     date = today(env)
     place = allocation.place_of(os.getcwd(), key)
     history = intake.read_log(place.intake, key)
-    lines = read_log(place.proposals, key)
     revision = history[-1]["revision"] if history else None
-    if revision is not None and lines and lines[-1]["revision"] > revision:
-        raise Refusal("%s: the proposals log's last line is at revision %d, above the intake "
-                      "log's last revision, %d; nothing written"
-                      % (key, lines[-1]["revision"], revision), "bad_log")
     refused, warned = [], []
     if not history:
         refused.append((None, "no revision of this key is taken in"))
@@ -369,15 +465,15 @@ def run_raise(argv, env):
         return 1, "".join("raise: %s: %s%s\n" % (key, "" if id_ is None else
                                                   reqlint.shown(id_) + ": ", why)
                           for id_, why in refused), warn
-    number = "P%d" % (len([x for x in lines if "kind" in x]) + 1)
-    data = record_bytes(key, number, revision, date, kind, ids, from_, reason, proposed)
-    if not dry:
-        try:
-            allocation.append(place.proposals, data)
-        except OSError as exc:
-            raise Refusal("%s: cannot append to the proposals log (%s)"
-                          % (reqlint.shown(place.proposals, None), exc.strerror or str(exc)),
-                          "write_failed")
+    def make(number):
+        return record_bytes(key, number, revision, date, kind, ids, from_, reason, proposed)
+
+    if dry:
+        # no lock: the id is the next one as the log stands now
+        number = _numbered(key, revision, read_log(place.proposals, key))
+        data = make(number)
+    else:
+        number, data = _write_record(place.proposals, key, revision, make)
     if as_json:
         return 0, json.dumps(_raise_answer(key, revision, not dry, place.proposals,
                                            json.loads(data.decode("utf-8"))),
