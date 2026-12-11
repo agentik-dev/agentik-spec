@@ -224,8 +224,10 @@ class Row2Usage(Desk):
              b"--defer takes the place of --to and --choice"),
             (("desk", "R1.1", "--defer", ""), b"--defer takes a reason of one line"),
             (("desk", "R1.1"), b"give a target"),
-            (("desk", "R1.1", "--proposal", "P1"), b"--proposal is not built"),
-            (("desk", "R1.1", "--proposal=P1"), b"--proposal is not built"),
+            (("desk", "R1.1", "--proposal", "P1", "--to", "counter/3.1"),
+             b"--proposal takes the place of --to, --choice and --defer"),
+            (("desk", "R1.1", "--proposal=P1", "--defer", "later"),
+             b"--proposal takes the place of --to, --choice and --defer"),
             (("desk", "R1.1", "--to"), b"--to needs a value"),
             (("desk", "R1.1", "--to", "--json"), b"--to needs a value and the next word is "
                                                  b"`--json`"),

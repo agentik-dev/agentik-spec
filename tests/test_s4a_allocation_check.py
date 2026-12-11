@@ -15,6 +15,9 @@ from tests.test_s4a_allocation_due import SENTENCES_AND_QUALITIES
 from tests.test_s4a_allocation_write import Desk, desk
 
 SCHEMA = "agentik.spec.allocation/1"
+RECORD_P1 = (b'{"against":["R1.3"],"date":"2026-12-01","format":"agentik.spec-proposal/1",'
+             b'"from":"conversion","id":"P1","key":"desk","kind":"question",'
+             b'"proposed":null,"reason":"Two readings.","revision":1}\n')
 ALL_BUT_HELD = [x for x in SENTENCES_AND_QUALITIES if x != "Q2"]
 
 
@@ -154,6 +157,8 @@ class Row5Targets(Check):
         self.ok("desk", "R1.2", "--choice", "counter/9")
         with open(self.alog, "ab") as fh:
             fh.write(self.line("R1.3", 1, {"proposal": "P1"}))
+        # the line's proposal is in the log, and names R1.3 (packet s4b-raise, R7)
+        self.write(os.path.join(self.keydir, "proposals.jsonl"), RECORD_P1)
         self.assertEqual(self.checked(0, "desk", "--statements", a),
                          closing("desk", 1, allocated=23, choices=1, deferred=1, proposal=1,
                                  held=1))

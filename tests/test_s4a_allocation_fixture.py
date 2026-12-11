@@ -64,6 +64,12 @@ class TheFixture(Checkout):
         from tests.test_s4a_allocation_line import alloc
         self.allocation = alloc()
         self.alog = os.path.join(self.keydir, "allocation.jsonl")
+        # the proposals the lines to P1 and P2 name (packet s4b-raise, R7)
+        from tests.test_s4b_proposals_reader import props
+        self.write(os.path.join(self.keydir, "proposals.jsonl"), b"".join(
+            props().record_bytes("loans", "P%d" % n, 1, "2026-12-01", "question", [id_],
+                                 "conversion", "Two readings.", None)
+            for n, id_ in ((1, "R3.5"), (2, "R6.2"))))
 
     def check(self, code, *argv):
         p = self.run_tool("allocation", "--check", *argv)
