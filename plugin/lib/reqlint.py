@@ -18,6 +18,7 @@ The functions a caller may import:
 - read_proposals(data, key): the lines of a proposals log, from its bytes or its text, or a
   Usage error;
 - lint(doc, history=None, proposals=None): every finding of the file, in line order;
+- answer_close(answer, record): the close an answer line gives its proposal;
 - digests(doc): the ids, groups, questions, removed ids and answers an intake line holds;
 - report(path, doc, findings, as_json): the program's output for those findings;
 - main(argv=None, out=None, err=None): the program; its output is plain text, byte for byte
@@ -824,10 +825,14 @@ def lint(doc, history=None, proposals=None):
         if absent:
             add(q.line, "question-id", "%s names %s, which the file does not define"
                 % (q.id, ", ".join(absent)), q.id)
+    refused_answers = set()
     for a in doc.answered:
         if a.taken_as and a.taken_as not in doc.defined and a.taken_as not in doc.unread:
             add(a.line, "answered", "%s is taken as %s, which the file does not define"
                 % (a.id, a.taken_as), a.id)
+            refused_answers.add(a.line)
+    if proposals is not None:
+        _answers(doc, history or [], proposals, refused_answers, add)
     for r in doc.removed:
         if r.id in doc.defined:
             add(r.line, "removed-present", "%s has a removed line and is defined at line %d"
@@ -862,6 +867,91 @@ def lint(doc, history=None, proposals=None):
                     "defined again" % used, used)
     findings.sort(key=lambda f: f["line"])
     return findings
+
+
+def answer_close(answer, record):
+    """The close an answer line gives its proposal: (word, as, text), with None where the close
+    holds no `as` or no `text`. `answer` is the text after `- P<n>: `, as an intake line holds
+    it; `record` is the proposal's record, or None. `taken` of a proposal that names one id
+    closes `as` that id. An answer of another form is None."""
+    m = ANSWER.match(answer) if isinstance(answer, str) else None
+    if not m:
+        return None
+    if m.group(2) is not None:
+        return ("taken", m.group(2), None)
+    if m.group(3) is not None:
+        return ("answered", None, m.group(3))
+    if m.group(4) is not None:
+        return ("declined", None, m.group(4))
+    against = (record or {}).get("against") or []
+    return ("taken", against[0] if len(against) == 1 else None, None)
+
+
+def _answers(doc, history, proposals, skip, add):
+    """Each answer line checked against the proposals log and the history input; one finding
+    a line, none for a line in `skip`, which the file's own check refused already."""
+    records, closes = {}, {}
+    for line in proposals:
+        (closes if "closed" in line else records).setdefault(line["id"], line)
+    earlier, held = {}, {}         # proposal: (revision, answer); id: the first revision
+    for entry in history:
+        answered = entry.get("answered")
+        for p, answer in (answered.items() if isinstance(answered, dict) else ()):
+            if isinstance(answer, str) and p not in earlier:
+                earlier[p] = (entry["revision"], answer)
+        for id_ in entry["ids"]:
+            held.setdefault(id_, entry["revision"])
+    texts = digests(doc)["ids"]
+    for a in doc.answered:
+        if a.line not in skip:
+            why = _answer_fault(doc, a, records.get(a.id), closes.get(a.id), earlier.get(a.id),
+                                held, texts)
+            if why:
+                add(a.line, "answered", why, a.id)
+
+
+def _answer_fault(doc, a, record, close, earlier, held, texts):
+    if record is None and close is None:
+        return "%s is not in the proposals log" % a.id
+    mine = answer_close(a.text, record)
+    if close is not None:
+        if close["closed"] == "removed":
+            return "%s is closed `removed`: no answer line is given for it" % a.id
+        if (close["closed"], close.get("as"), close.get("text")) == mine:
+            return None
+        return "%s is closed `%s` with another answer: give its answer or drop the line" \
+            % (a.id, close["closed"])
+    if earlier is not None:
+        if answer_close(earlier[1], record) == mine:
+            return None
+        return "%s is answered at revision %d by `%s`: give that answer or drop the line" \
+            % (a.id, earlier[0], shown(earlier[1]))
+    if a.taken_as is not None:
+        if record["against"]:
+            return "%s names %s, so it is not `taken as` a new sentence: write `taken` or " \
+                "`answered`" % (a.id, ", ".join(shown(i) for i in record["against"]))
+        if a.taken_as in held:
+            return "%s is taken as %s, which revision %d holds: `taken as` names a new " \
+                "sentence" % (a.id, a.taken_as, held[a.taken_as])
+        return None
+    if mine[0] != "taken":
+        return None
+    if record.get("proposed") is None:
+        return "%s has no proposed sentence to take: write `answered`" % a.id
+    if not record["against"]:
+        return "%s names no id to take its sentence: write `taken as <sentence>` for a new " \
+            "sentence, or `answered`" % a.id
+    want = digest(record["proposed"])
+    for id_ in record["against"]:
+        if id_ in doc.unread:
+            continue
+        if id_ not in texts:
+            return "%s names %s, which the file does not define: write `answered`" \
+                % (a.id, shown(id_))
+        if texts[id_] != want:
+            return "%s's text is not the proposed sentence of %s: write `answered`" \
+                % (shown(id_), a.id)
+    return None
 
 
 def digests(doc):

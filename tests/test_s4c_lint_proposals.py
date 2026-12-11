@@ -180,3 +180,144 @@ class TheBytesWithNoProposals(Fixtures):
                             self.assertEqual(run_main(now, argv), run_main(before, argv))
                         runs += 1
         self.assertGreater(runs, 150)
+
+
+ANSWERS = "answers"
+# each folder of answers/: the lint's exit, and each finding's rule, line and id, in order
+TABLE = {
+    "taken": (0, []),
+    "taken-text-differs": (1, [("answered", 29, "P1")]),
+    "taken-no-proposed": (1, [("answered", 29, "P4")]),
+    "taken-no-id": (1, [("answered", 30, "P3")]),
+    "taken-id-absent": (1, [("answered", 28, "P1")]),
+    "taken-as": (0, []),
+    "taken-as-absent": (1, [("answered", 30, "P3")]),
+    "taken-as-earlier": (1, [("answered", 29, "P3")]),
+    "taken-as-named": (1, [("answered", 30, "P1")]),
+    "answered": (0, []),
+    "declined": (0, []),
+    "never-held": (1, [("answered", 29, "P9")]),
+    "closed-other-word": (1, [("answered", 29, "P2")]),
+    "closed-other-text": (1, [("answered", 29, "P2")]),
+    "closed-same": (0, []),
+    "closed-removed": (1, [("answered", 28, "P4")]),
+    "answered-before-other": (1, [("answered", 29, "P2")]),
+    "answered-before-same": (0, []),
+    "two-refused": (1, [("answered", 30, "P3"), ("answered", 31, "P9")]),
+}
+# what each refusal says, in part
+SAYS = {
+    "taken-text-differs": "R1.2's text is not the proposed sentence of P1: write `answered`",
+    "taken-no-proposed": "P4 has no proposed sentence to take: write `answered`",
+    "taken-no-id": "P3 names no id to take its sentence",
+    "taken-id-absent": "P1 names R1.2, which the file does not define: write `answered`",
+    "taken-as-absent": "P3 is taken as R2.3, which the file does not define",
+    "taken-as-earlier": "P3 is taken as R1.1, which revision 1 holds",
+    "taken-as-named": "P1 names R1.2, so it is not `taken as` a new sentence",
+    "never-held": "P9 is not in the proposals log",
+    "closed-other-word": "P2 is closed `answered` with another answer",
+    "closed-other-text": "P2 is closed `answered` with another answer",
+    "closed-removed": "P4 is closed `removed`",
+    "answered-before-other": "P2 is answered at revision 2 by `answered: The lead is told",
+}
+
+
+def folder_file(folder):
+    found = [n for n in os.listdir(folder) if n.endswith(".md")]
+    return found[0] if len(found) == 1 else None
+
+
+class TheAnswers(Fixtures):
+    """R2: each answer line checked against the proposals log, one folder a case."""
+
+    def test_each_folder_holds_its_file_and_two_logs_the_tools_readers_take(self):
+        top = os.path.join(self.fx, ANSWERS)
+        self.assertEqual(sorted(os.listdir(top)), sorted(TABLE))
+        module()
+        from spec import intake, proposals
+        for name in TABLE:
+            folder = os.path.join(top, name)
+            with self.subTest(name):
+                self.assertIsNotNone(folder_file(folder))
+                self.assertTrue(intake.read_log(os.path.join(folder, "intake.jsonl"), "kiln"))
+                self.assertTrue(proposals.read_log(os.path.join(folder, "proposals.jsonl"),
+                                                   "kiln"))
+
+    def test_each_case_gives_its_exit_and_its_findings(self):
+        for exe in INTERPRETERS:
+            for name, (want_code, want) in sorted(TABLE.items()):
+                folder = os.path.join(ANSWERS, name)
+                path = os.path.join(folder, folder_file(os.path.join(self.fx, folder)))
+                words = [path, "--history", os.path.join(folder, "intake.jsonl"),
+                         "--proposals", os.path.join(folder, "proposals.jsonl")]
+                with self.subTest(name, exe=exe):
+                    code, out, err = self.lint(*(words + ["--json"]), exe=exe)
+                    self.assertEqual((code, err), (want_code, ""), out)
+                    got = [(f["rule"], f["line"], f["id"]) for f in json.loads(out)["findings"]]
+                    self.assertEqual(got, want)
+                    code, out, err = self.lint(*words, exe=exe)
+                    self.assertEqual(code, want_code)
+                    lines = out.splitlines()
+                    self.assertEqual(len(lines), len(want) + 1, out)
+                    if name in SAYS:
+                        self.assertIn(SAYS[name], lines[0])
+                    for line, (rule, n, _) in zip(lines, want):
+                        self.assertTrue(line.startswith("%s:%d: %s: " % (path, n, rule)), line)
+
+    def test_each_file_passes_with_no_proposals_log(self):
+        """The format's number stays: with no proposals log each file reads as any file, the
+        history input given or not; `taken as` an id the file lacks keeps its own finding."""
+        for name in sorted(TABLE):
+            folder = os.path.join(ANSWERS, name)
+            path = os.path.join(folder, folder_file(os.path.join(self.fx, folder)))
+            for more in ([], ["--history", os.path.join(folder, "intake.jsonl")]):
+                with self.subTest(name, more=more):
+                    code, out, err = self.lint(path, "--json", *more)
+                    found = [(f["rule"], f["line"], f["id"]) for f in json.loads(out)["findings"]]
+                    if name == "taken-as-absent":
+                        self.assertEqual((code, found), (1, TABLE[name][1]))
+                    else:
+                        self.assertEqual((code, found), (0, []))
+
+    def test_the_earlier_lint_reads_each_file_as_any_file(self):
+        before = earlier_lint(self)
+        for name in sorted(TABLE):
+            folder = os.path.join(self.fx, ANSWERS, name)
+            path = os.path.join(folder, folder_file(folder))
+            with self.subTest(name):
+                code, out, err = run_main(before, [path, "--json"])
+                found = [(f["rule"], f["line"], f["id"]) for f in json.loads(out)["findings"]]
+                want = TABLE[name][1] if name == "taken-as-absent" else []
+                self.assertEqual((code, found, err), (1 if want else 0, want, ""))
+
+    def test_the_close_an_answer_gives(self):
+        reqlint = module()
+        one, two, none = {"against": ["R1.2"]}, {"against": ["R1.2", "R1.3"]}, {"against": []}
+        self.assertEqual(reqlint.answer_close("taken", one), ("taken", "R1.2", None))
+        self.assertEqual(reqlint.answer_close("taken", two), ("taken", None, None))
+        self.assertEqual(reqlint.answer_close("taken as R2.2", none), ("taken", "R2.2", None))
+        self.assertEqual(reqlint.answer_close("answered: By phone.", one),
+                         ("answered", None, "By phone."))
+        self.assertEqual(reqlint.answer_close("declined: Not now.", None),
+                         ("declined", None, "Not now."))
+        self.assertIsNone(reqlint.answer_close("kept", one))
+
+    def test_an_answer_the_history_holds_is_not_checked_again(self):
+        """A `taken` the history input already holds passes while its close is owed, though
+        the text has moved on since; another answer to it is refused."""
+        reqlint = module()
+        folder = os.path.join(self.fx, ANSWERS, "taken")
+        with open(os.path.join(folder, "2.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        with open(os.path.join(folder, "proposals.jsonl"), "rb") as fh:
+            lines = reqlint.read_proposals(fh.read(), "kiln")
+        rev2 = reqlint.parse(text)
+        history = [{"format": reqlint.INTAKE, "key": "kiln", "revision": 2, "ids": {},
+                    "groups": {}, "removed": [], "answered": {"P1": "taken"}}]
+        moved = text.replace("revision: 2", "revision: 3").replace("by 20 minutes",
+                                                                    "by 15 minutes")
+        self.assertEqual(reqlint.lint(reqlint.parse(moved), history, lines), [])
+        other = moved.replace("- P1: taken", "- P1: declined: The alert stays at 30 minutes.")
+        found = reqlint.lint(reqlint.parse(other), history, lines)
+        self.assertEqual([(f["rule"], f["id"]) for f in found], [("answered", "P1")])
+        self.assertEqual(reqlint.lint(rev2, None, lines), [])
