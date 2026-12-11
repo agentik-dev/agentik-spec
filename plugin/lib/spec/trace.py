@@ -130,8 +130,20 @@ def read_tags(tags, names):
             else:
                 bad.append((tag, "The tag `%s` names no spec record N or statement N.K." % tag))
             break
+        else:
+            bad.extend(_default_name(tag, names))
     return Tags(tuple(cites), tuple(reverses), tuple(milestones),
                 "@" + names["pending"] in tags, "@" + names["manual"] in tags, tuple(bad))
+
+
+def _default_name(tag, names):
+    """The tag under a default citing or reversing name, in a store whose SPEC.md renames
+    that tag: it cites nothing, and the lint names it."""
+    for key, role, default in TAG_KEYS[1::-1]:
+        if names[role] != default and tag.startswith("@%s-" % default):
+            return [(tag, "The tag `%s` names nothing: SPEC.md's %s names this store's tag "
+                          "`%s`." % (tag, key, names[role]))]
+    return []
 
 
 class Link(NamedTuple):

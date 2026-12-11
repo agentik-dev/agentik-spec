@@ -541,6 +541,41 @@ class Tags(Base):
         self.assertEqual((stale.state, stale.stale), ("stale", ("3.1",)))
 
 
+class AdoptedTags(Base):
+    """A store that took a ledger's statements over names the ledger's tags in SPEC.md."""
+
+    # The source's own feature files, their tags as the ledger tool reads them.
+    SOURCE_DIAG = DIAG.replace("@spec-", "@adr-").replace("@reverses-spec-", "@reverses-adr-")
+    SOURCE_DUMPS = DUMPS.replace("@spec-", "@adr-")
+    OLD = "Feature: Old tags\n\n  @spec-9.1\n  Scenario: A store tag\n    Then nothing\n"
+
+    def adopted(self):
+        self.fixture(features=False)
+        self.front("tag-adr: adr", "tag-reverses: reverses-adr")
+        self.write("features/diag.feature", self.SOURCE_DIAG)
+        self.write("features/dumps.feature", self.SOURCE_DUMPS)
+
+    def test_the_source_features_read_as_the_source_reads_them(self):
+        self.adopted()
+        self.assertNotIn("@spec-", self.SOURCE_DIAG + self.SOURCE_DUMPS)
+        self.assertEqual(self.ok("trace"), OUTPUT)
+
+    def test_a_spec_tag_cites_nothing(self):
+        self.adopted()
+        self.write("features/old.feature", self.OLD)
+        self.assertEqual(self.ok("trace"), OUTPUT)
+        opened(self.repo, 2)
+        code, out, err = self.run_cli("trace", "--lint")
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(out, "features/old.feature:4: The tag `@spec-9.1` names nothing: "
+                              "SPEC.md's tag-adr names this store's tag `adr`.\n")
+        self.write("features/old.feature", self.OLD.replace("@spec-", "@reverses-spec-"))
+        code, out, err = self.run_cli("trace", "--lint")
+        self.assertEqual((code, out), (1, "features/old.feature:4: The tag `@reverses-spec-9.1` "
+                                          "names nothing: SPEC.md's tag-reverses names this "
+                                          "store's tag `reverses-adr`.\n"))
+
+
 class Readme(unittest.TestCase):
     """the README part names what `trace` reads, spec record 4.2's list."""
 

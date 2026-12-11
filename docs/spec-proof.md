@@ -17,7 +17,8 @@ report is an optional input.
 
 The key `features` names the folders read, relative to the store's top, separated by a comma
 and a space (default `features`). A store that took a ledger's statements over names
-`tag-adr: adr` and `tag-reverses: reverses-adr`.
+`tag-adr: adr` and `tag-reverses: reverses-adr`; in such a store a `@spec-` or
+`@reverses-spec-` tag cites nothing, and `trace --lint` names it.
 
 ## What `trace` prints
 

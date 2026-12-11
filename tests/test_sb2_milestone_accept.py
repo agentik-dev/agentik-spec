@@ -288,6 +288,26 @@ class Counting(Base):
         self.assertEqual(event["digest"], self.digest(DIAG, "features/extra.feature"))
 
 
+class AdoptedTags(Base):
+    """A store that names the ledger's tags in SPEC.md accepts on the source's features."""
+
+    def test_the_source_features_count_the_same_statements_proven(self):
+        from tests.test_sb2_trace import AdoptedTags as Source
+        self.build(True)
+        self.front("tag-adr: adr", "tag-reverses: reverses-adr")
+        self.write(DIAG, Source.SOURCE_DIAG)
+        self.write("features/dumps.feature", Source.SOURCE_DUMPS)
+        self.ok("milestone", "open", "2", "--title", "Diagnostics for operators")
+        self.committed()
+        git(self.repo, "rm", "-q", "features/dumps.feature")
+        self.committed()
+        event = self.accepted("--results", self.report())
+        self.assertEqual(event["proven"], ["9.1"])
+        self.assertEqual(event["digest"], self.digest(DIAG))
+        self.assertEqual(self.out.splitlines()[0], FIRST)
+        self.ok("render", "--check")
+
+
 class Printed(Base):
     """Row 5."""
 
