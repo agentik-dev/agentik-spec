@@ -200,7 +200,35 @@ class Row6TwoKeys(Check):
         out = self.checked(0, "desk", "--statements", self.a, "--statements", self.b)
         self.assertEqual(out.splitlines()[-1], closing("desk", 1, allocated=26,
                                                        held=1).strip())
-        self.assertIn("unallocated: counter/2: counter/2.1\n", out)
+        self.assertNotIn("allocation: loans", out)
+
+    def test_unallocated_under_one_key_reads_every_keys_lines_in_force(self):
+        spare = ["unallocated: counter/3: counter/3.1 counter/3.2",
+                 "unallocated: counter/10: counter/10.1",
+                 "unallocated: till/4: till/4.2"]
+        spare_json = [
+            {"repo": "counter", "record": 3, "statements": ["counter/3.1", "counter/3.2"]},
+            {"repo": "counter", "record": 10, "statements": ["counter/10.1"]},
+            {"repo": "till", "record": 4, "statements": ["till/4.2"]}]
+        for key, code in (("desk", 0), ("loans", 1)):
+            with self.subTest(key=key):
+                lines = self.checked(code, key, "--statements", self.a, "--statements",
+                                     self.b).splitlines()
+                self.assertEqual([x for x in lines if x.startswith("unallocated: ")], spare)
+                self.assertEqual(lines[-1].split(" revision ")[0], "allocation: " + key)
+                obj = json.loads(self.checked(code, key, "--statements", self.a,
+                                              "--statements", self.b, "--json"))
+                self.assertEqual(obj["unallocated"], spare_json)
+                self.assertEqual([k["key"] for k in obj["keys"]], [key])
+                self.assertEqual(set(f["key"] for f in obj["findings"]),
+                                 set([key]) if code else set())
+
+    def test_one_key_named_exits_2_on_another_keys_log_the_reader_refuses(self):
+        with open(os.path.join(self.req, "loans", "allocation.jsonl"), "ab") as fh:
+            fh.write(b"{not json\n")
+        self.usage("desk", "--statements", self.a, said="loans/allocation.jsonl: line 2 is "
+                                                        "not JSON")
+        self.usage("--statements", self.a, said="loans/allocation.jsonl: line 2 is not JSON")
 
 
 class Row6Places(Check):

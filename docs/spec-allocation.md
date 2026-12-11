@@ -181,7 +181,9 @@ accounts for its id and is counted apart; a choice is not checked, since no list
 in force is read yet.
 
 The check then lists, whatever its exit, each spec record of the lists given with statements
-that no line in force of any key of the holder names, one line a record, by repo and number:
+that no line in force of any key of the holder names, one line a record, by repo and number.
+With a key given the findings and the closing line are that key's alone, and this list still
+reads the lines in force of every key of the holder that has an intake log:
 
 ```
 unallocated: <repo>/<N>: <repo>/<N.K> ...
@@ -204,7 +206,7 @@ words) and `unallocated` (each `repo`, `record` and `statements`).
 |---|---|
 | 0 | no finding |
 | 1 | a finding: an id owed, a statement not in force, or a statement unread |
-| 2 | a bad argument, a second key, `-` twice, or two lists of one repo; a key that is no key, has no folder or no intake log; no git checkout; a log the reader refuses; a list that cannot be read, is not JSON, or is no `agentik.spec.statements/1` object |
+| 2 | a bad argument, a second key, `-` twice, or two lists of one repo; a key that is no key, has no folder or no intake log; no git checkout; a log the reader refuses, of any key of the holder, with a key given or none; a list that cannot be read, is not JSON, or is no `agentik.spec.statements/1` object |
 
 Exit 2 prints one line on stderr; with `--json`, also the error object on stdout.
 

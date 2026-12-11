@@ -643,15 +643,18 @@ def run_check(argv, env, stdin):
         keys = keys_of(holder)
     lists = read_lists(files, stdin) if keys else {}
     report, findings, named = [], [], set()
-    for k in keys:
+    # the findings and the closing lines are the checked keys'; the statements named are
+    # read from the lines in force of every key of the holder, the checked ones first
+    for k in keys + [k for k in keys_of(holder) if k not in keys]:
         place = place_of(None, k, holder)
         history = intake.read_log(place.intake, k)
         items = due_of(history, read_log(place.log, k))
         for item in items:
             if item.line is not None:
                 named.update(item.line.get("statements", []))
-        report.append((k, history[-1]["revision"] if history else None, items))
-        findings.extend((k,) + f for f in check_key(k, items, lists))
+        if k in keys:
+            report.append((k, history[-1]["revision"] if history else None, items))
+            findings.extend((k,) + f for f in check_key(k, items, lists))
     spare = unallocated(lists, named)
     code = 1 if findings else 0
     if as_json:
