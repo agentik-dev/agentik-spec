@@ -1,6 +1,6 @@
 {
   "name": "spec",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Checks a product requirements file (requirements/1), takes each ready revision in, and follows every requirement to the behaviour statements and tests that prove it.",
   "author": {"name": "Kevin Tegtmeier"},
   "homepage": "https://github.com/agentik-dev/agentik-spec",
