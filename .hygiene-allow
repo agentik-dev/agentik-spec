@@ -12,6 +12,7 @@ CLAUDE.md: sibling  # the block the ledger tool renders names the tool
 DECISIONS.md: sibling  # the ledger's generated view names the tool
 decisions/*: sibling  # the ledger's log and its ADR files
 decisions/proposed/*: sibling  # draft ADRs
+README.md: sibling  # names the ledger's draft ADR folder, as the sibling tools' README rows allow
 Makefile: sibling  # the ledger target runs the ledger tool's render --check
 scripts/doclint: renamed  # not vendored in r1, byte-identical across the repos
 .hygiene-allow: sibling  # this file names the ledger tool's paths
