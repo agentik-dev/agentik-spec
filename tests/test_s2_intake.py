@@ -823,6 +823,15 @@ class Row5StatusCheck(Checkout):
         self.assertEqual(set(started), {"git"})
 
 
+class TheHelp(Temp):
+    def test_the_first_line_says_what_the_tool_does_at_this_version(self):
+        p = subprocess.run([LAUNCHER, "--help"], env=self.env, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        first = p.stdout.decode().split("\n", 1)[0]
+        self.assertRegex(first, r"^agentik-spec [0-9.]+: checks a requirements file's form and "
+                         r"takes a ready revision in$")
+
+
 class HolderOutsideStatus(HolderOutside):
     def test_status_from_the_checkout_reads_the_holders_folder(self):
         self.write(self.live, file_of("loans", 1))

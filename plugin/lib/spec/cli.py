@@ -108,7 +108,7 @@ DETAIL = {
 
 def top_help():
     lines = [
-        "%s %s: checks the form of a product requirements file, format requirements/1"
+        "%s %s: checks a requirements file's form and takes a ready revision in"
         % (TOOL, VERSION),
         "",
         "usage: %s <verb> [options]" % SHOWN,

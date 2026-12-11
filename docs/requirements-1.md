@@ -222,8 +222,11 @@ The checks run in this order, and a refused run writes nothing.
 |---|---|
 | 2 | a bad argument |
 | 2 | the folder that holds the file is in no git checkout, or the checkout's records setting is set and does not resolve, or names a folder in no checkout |
-| 2 | the file is not `requirements/<key>.md` of that records holder, `<key>` the front matter's; the message names the path expected |
-| 2 | the file cannot be read or is not UTF-8, or the log cannot be read as the lint reads a log, or its last line has no newline |
+| 2 | the file cannot be read or is not UTF-8 |
+| 2 | the front matter names no `key`, or one not of lower-case letters, digits and `-`: the place step refuses it, so the lint's finding on `key` is never shown |
+| 2 | the file is not `requirements/<key>.md` of that records holder, `<key>` the front matter's: the same file, under that name as the folder lists it, byte for byte, so a name in another case or a hard link under another name is refused; the message names the path expected |
+| 2 | the live file, the folder `requirements/<key>/` or the log leads out of the requirements folder through a link, or the frozen copy's path is a link |
+| 2 | the log cannot be read as the lint reads a log, or its last line has no newline |
 | 1 | the lint, run with the log as its history, refuses the file; its findings are printed as the lint prints them |
 | 1 | the status is `draft` |
 | 1 | the revision is not above the revision of the log's last line |
@@ -232,7 +235,7 @@ A refusal of exit 1 for a draft or a revision prints one line, `intake: <file>: 
 
 ### What the intake writes
 
-Where nothing is refused, the intake makes the folder `requirements/<key>/` where it is absent, writes the live file's bytes, the same bytes the lint read, as `requirements/<key>/<revision>.md` (a temp file in that folder, then renamed), then appends one line to `requirements/<key>/intake.jsonl` in one write. The line is the last write and the only one that counts: a run stopped after the copy and before the line leaves a copy with no line, and the next run writes the copy again and then the line. The live file is only read. `--dry-run` runs every check and prints the delta, and writes nothing.
+Where nothing is refused, the intake makes the folder `requirements/<key>/` where it is absent, writes the live file's bytes, the same bytes the lint read, as `requirements/<key>/<revision>.md` (a temp file in that folder, then renamed), then appends one line to `requirements/<key>/intake.jsonl` in one write. The line is the last write and the only one that counts: a run stopped after the copy and before the line leaves a copy with no line, and the next run writes the copy again and then the line. Before it writes the copy, it removes the temp files that an earlier run stopped before its rename left in that folder. The live file is only read. No path of the intake leaves the requirements folder: it reads and writes there alone, and a link that would lead it out is refused, as the table says. `--dry-run` runs every check and prints the delta, and writes nothing.
 
 ### The log line
 
@@ -244,7 +247,7 @@ The delta reads each id against the log; a digest only tells a reworded id from 
 
 | class | the id |
 |---|---|
-| `removed` | has a `## Removed` line that no earlier log line holds; a removed group reads `removed` for its own id and for each of its sentences an earlier line holds, in number order after it |
+| `removed` | has a `## Removed` line and is not already removed; a removed group reads `removed` for its own id and for each of its sentences an earlier line's `ids` holds and that is not already removed, in number order after it |
 | `added` | is in no log line's `ids` |
 | `reworded` | has a digest other than the last line's |
 | `group changed` | is a sentence whose group's digest differs from the last line's, as when its priority is raised |
@@ -252,9 +255,9 @@ The delta reads each id against the log; a digest only tells a reworded id from 
 | `released` | was named by a question of the last line, itself or its group, and is named by none now |
 | `unchanged` | none of these |
 
-A group's own id has a class only when it is removed. At a first intake every id the file defines is `added`. A sentence that a question names and that is also reworded reads `reworded`; the `held` list of `--json` names every id a question holds now, whatever its class.
+An id reads `removed` at one revision alone: the ids already removed are those of every earlier log line's `removed`, with each sentence an earlier line's `ids` holds of a group among them, so a later `## Removed` line for a sentence of a removed group has no class, and a sentence removed by its own line is not printed again when its group is removed. A group's own id has a class only when it is removed. At a first intake every id the file defines is `added`. A sentence that a question names and that is also reworded reads `reworded`; the `held` list of `--json` names every id a question holds now, whatever its class.
 
-The plain output is one line for each class that has ids, in the order of the table, `<class>: <id> <id> ...`, then one closing line, `intake: <key> revision <n> taken in (last <m>): <copy>`, with `none` for no last revision and `would be taken in` under `--dry-run`. `<copy>` is relative to the working folder where it lies under it. `--json` prints one object, schema `agentik.spec.intake/1`: `schema`, `ok`, `tool`, then `key`, `revision`, `previous` (the last revision, or null), `written` (false under `--dry-run`), `copy` and `log` (absolute paths), `delta` (each of the seven classes to its ids, an empty list where it has none), `held` and `answered`. A refusal of exit 1 prints the same object with `written` false, `delta` null and `refused` (`lint`, `draft` or `revision`), and, for `lint`, the lint's `findings`.
+The plain output is one line for each class that has ids, in the order of the table, `<class>: <id> <id> ...`, then one closing line, `intake: <key> revision <n> taken in (last <m>): <copy>`, with `none` for no last revision and `would be taken in` under `--dry-run`. `<copy>` is relative to the working folder where it lies under it. A passing intake shows none of the lint's warnings, in plain output or in `--json`; `agentik spec lint` shows them. `--json` prints one object, schema `agentik.spec.intake/1`: `schema`, `ok`, `tool`, then `key`, `revision`, `previous` (the last revision, or null), `written` (false under `--dry-run`), `copy` and `log` (absolute paths), `delta` (each of the seven classes to its ids, an empty list where it has none), `held` and `answered`. A refusal of exit 1 prints the same object with `written` false, `delta`, `held` and `answered` null, and `refused` (`lint`, `draft` or `revision`), and, for `lint`, the lint's `findings`; where the revision cannot be read, `revision` and `copy` are null too.
 
 ### A worked example of three revisions
 
@@ -290,10 +293,10 @@ A revision 4 that keeps the removed line of G2 shows no class for G2 again.
 
 ## Revisions that wait: `status --check`
 
-`agentik spec status --check [--json]` finds the records holder from the working folder and reads each `requirements/*.md` there, in name order: its front matter up to the closing `---` and no further, and the last line of its intake log. A file whose status is `ready` and whose revision is above the log's last, or that has no log line, is one line:
+`agentik spec status --check [--json]` finds the records holder from the working folder and reads each `requirements/*.md` there, in name order: its front matter up to the closing `---` and no further, and at most 64 KB of the file, and the last line of its intake log. A file whose status is `ready` and whose revision is above the log's last, or that has no log line, is one line:
 
 ```
 spec: loans revision 2 is ready and not taken in (last 1); run: agentik spec intake requirements/loans.md
 ```
 
-A draft and a revision already taken in print nothing. A file whose front matter cannot be read, or whose key is not its name, is one line `spec: <path>: front matter unreadable`, and a file whose log's last line cannot be read is one line `spec: <path>: intake log unreadable`. A folder, or a link that leaves the requirements folder, is skipped. With no records holder or no requirements folder it prints nothing. It writes nothing and exits 0 whatever it prints, so it never fails a caller; `status` without `--check` exits 2. `--json` prints one object, schema `agentik.spec.status-check/1`, with `waiting` (each `key`, `revision`, `last` as a number or null, and `path`) and `unreadable` (the paths), the paths absolute.
+The path after `run:` is quoted for a shell, as the standard library's `shlex.quote` quotes, where it holds a character outside letters, digits and `/._-`. A draft and a revision already taken in print nothing. A file whose front matter cannot be read or is not closed inside 64 KB, or that is not the file the intake takes for its key, is one line `spec: <path>: front matter unreadable`. A file whose log is not zero bytes and does not end in exactly one newline, or whose last line is blank or no object of the log's format, is one line `spec: <path>: intake log unreadable`: the intake refuses that log too. A folder, or a link that leaves the requirements folder, is skipped. With no records holder or no requirements folder it prints nothing. It writes nothing and exits 0 whatever it prints, so it never fails a caller; `status` without `--check` exits 2. `--json` prints one object, schema `agentik.spec.status-check/1`, with `waiting` (each `key`, `revision`, `last` as a number or null, and `path`) and `unreadable` (the paths), the paths absolute and never quoted.
