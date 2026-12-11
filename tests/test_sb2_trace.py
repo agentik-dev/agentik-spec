@@ -576,6 +576,29 @@ class AdoptedTags(Base):
                                           "store's tag `reverses-adr`.\n"))
 
 
+class Bound(Base):
+    """`trace` on a store of 200 records and 500 feature files ends inside 5 s."""
+
+    def test_200_records_and_500_feature_files(self):
+        import time
+        self.fixture(adrs=(), features=False)
+        for number in range(1, 201):
+            text = make(number, ["- %d.1 `spoold` MUST keep queue %d." % (number, number),
+                                 "- %d.2 `spoold` SHOULD log queue %d." % (number, number)])
+            self.accept(number, text.replace("date: 2027-01-%02d" % number, "date: 2027-01-01"))
+        for index in range(500):
+            number = index % 200 + 1
+            self.write("features/f%03d.feature" % index, (
+                "Feature: Queue %d\n\n  @spec-%d.1\n  Scenario: Kept\n    Then it is kept\n\n"
+                "  @spec-%d\n  Scenario: Logged\n    Then it is logged\n") % (index, number, number))
+        started = time.monotonic()
+        code, out, err = self.run_cli("trace")
+        elapsed = time.monotonic() - started
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(out.splitlines()), 400)
+        self.assertLess(elapsed, 5.0)
+
+
 class Readme(unittest.TestCase):
     """the README part names what `trace` reads, spec record 4.2's list."""
 
