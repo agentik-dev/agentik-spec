@@ -560,10 +560,10 @@ def parse_check(argv):
 
 def _by_form(by):
     """Whether a `removed` entry's `by` is of the schema's form: its `record`, its `kind` and
-    the `statement` that took its place, or null."""
+    the `statement` that took its place, a string or null, each key present."""
     return isinstance(by, dict) and type(by.get("record")) is int \
-        and by.get("kind") in KINDS \
-        and (by.get("statement") is None or isinstance(by["statement"], str))
+        and by.get("kind") in KINDS and "statement" in by \
+        and (by["statement"] is None or isinstance(by["statement"], str))
 
 
 def _list_of(name, data):

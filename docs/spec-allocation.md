@@ -213,7 +213,7 @@ each open proposal of its log with its `id`, `kind` and `against`.
 |---|---|
 | 0 | no finding |
 | 1 | a finding: an id owed, a statement not in force, a statement unread, or no proposal |
-| 2 | a bad argument, a second key, `-` twice, or two lists of one repo; a key that is no key, has no folder or no intake log; no git checkout; a log the reader refuses, of any key of the holder, with a key given or none, or a proposals log of a checked key the reader refuses; a list that cannot be read, is not JSON, or is no `agentik.spec.statements/1` object: one whose `ok` is not `true`, or with a `removed` entry whose `by` is no object of a whole `record`, a `kind` (`rewords`, `replaces`, `retires` or `unbuilt`) and a `statement` that is a string or null, is none |
+| 2 | a bad argument, a second key, `-` twice, or two lists of one repo; a key that is no key, has no folder or no intake log; no git checkout; a log the reader refuses, of any key of the holder, with a key given or none, or a proposals log of a checked key the reader refuses; a list that cannot be read, is not JSON, or is no `agentik.spec.statements/1` object: one whose `ok` is not `true`, or with a `removed` entry whose `by` is no object of a whole `record`, a `kind` (`rewords`, `replaces`, `retires` or `unbuilt`) and a `statement` that is a string or null, each key present, is none |
 
 Exit 2 prints one line on stderr; with `--json`, also the error object on stdout.
 
