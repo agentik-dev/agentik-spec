@@ -1,23 +1,36 @@
-"""`agentik spec status --check [--json]`: the requirements files whose ready revision waits for
-an intake.
+"""`agentik spec status`: each id's state, and the revisions that wait for an intake.
 
-For each `requirements/*.md` of the records holder found from the working folder, in name
-order, it reads the front matter up to its closing `---` and no further, at most 64 KB, with
-reqlint's front-matter reader, and the last line of `requirements/<key>/intake.jsonl`, with reqlint's log
-reader. It starts no process but the resolver's, writes nothing, and exits 0 whatever it finds,
-so it never fails a caller; only a usage error exits 2.
+    agentik spec status [<key>] [--statements FILE]... [--json]
+    agentik spec status --check [--json]
+
+The first form gives each sentence and quality of a key the first of the ten states of
+`states.STATES` that applies, the key's open questions, its open proposals (each marked `stale`
+or not) and its closed ones, for the key named or for each key of the records holder that has
+an intake log, in name order. `--statements` is read as `allocation --check` reads it; with
+none, the working checkout's own spec store is read with its proof and no result file. It
+writes nothing and exits 0 whatever the states; a usage error, a log or a list its reader
+refuses is exit 2, in the words `allocation --check` has for it.
+
+`--check` is its own form: for each `requirements/*.md` of the records holder found from the
+working folder, in name order, it reads the front matter up to its closing `---` and no
+further, at most 64 KB, with reqlint's front-matter reader, and the last line of
+`requirements/<key>/intake.jsonl`, with reqlint's log reader. It starts no process but the
+resolver's, writes nothing, and exits 0 whatever it finds, so it never fails a caller; only a
+usage error exits 2.
 """
 
 import json
 import os
 import re
 import shlex
+import sys
 
 import reqlint
 
 from .intake import Refusal, error_object, holder_of, is_live, shown_path
 
 SCHEMA = "agentik.spec.status-check/1"
+STATES_SCHEMA = "agentik.spec.status/1"
 BLOCK = 65536
 # the most of a requirements file read for its front matter
 FRONT = 65536
@@ -156,8 +169,120 @@ def parse_args(argv):
     return as_json
 
 
-def main(argv, out, err):
+def parse_states(argv):
+    """(key or None, the --statements values, as_json, write) of the states' form; a Refusal
+    for a usage error."""
+    from .allocation import _value
+    words, files, as_json, write = [], [], False, False
+    i = 0
+    while i < len(argv):
+        word = argv[i]
+        name = word.split("=", 1)[0]
+        if word == "--json" and not as_json:
+            as_json, i = True, i + 1
+        elif word == "--write" and not write:
+            write, i = True, i + 1
+        elif name == "--statements":
+            try:
+                value, i = _value(argv, i, word, name)
+            except Refusal as exc:
+                raise Refusal(exc.message.replace("agentik spec allocation --help",
+                                                  "agentik spec status --help"))
+            if value == "-" and "-" in files:
+                raise Refusal("--statements - reads standard input once, and it is given twice")
+            files.append(value)
+        elif word.startswith("-"):
+            raise Refusal("no option `%s`; agentik spec status --help" % reqlint.shown(word))
+        else:
+            words.append(word)
+            i += 1
+    if len(words) > 1:
+        raise Refusal("status takes one key or none; agentik spec status --help")
+    if as_json and write:
+        raise Refusal("--json and --write are two forms; give one; agentik spec status --help")
+    if not as_json:
+        raise Refusal("status prints --json alone; STATUS.md is not built yet: agentik spec "
+                      "status --json")
+    return (words[0] if words else None), files, as_json, write
+
+
+def own_lists():
+    """{repo: (live, removed)} of the working checkout's own spec store, read with its proof
+    and no result file; empty where it has none."""
+    from . import allocation, store
+    try:
+        here = store.place(os.getcwd())
+        obj = store.statements_answer(here, True, []) if here.exists() else None
+    except store.Refusal as exc:
+        raise Refusal("the working checkout's spec store cannot be read: %s" % exc.message,
+                      "bad_statements")
+    if obj is None:
+        return {}
+    repo, live, removed = allocation._list_of("the store", json.dumps(obj).encode("utf-8"))
+    return {repo: (live, removed)}
+
+
+def key_object(key, found):
+    """The object of one key in `agentik.spec.status/1`, from its `states.KeyStates`."""
+    return {
+        "key": key, "revision": found.revision, "counts": found.counts,
+        "ids": [{"id": s.id, "state": s.state, "due": s.due, "line": s.line, "held": s.held,
+                 "proposals": s.proposals,
+                 "statements": [{"statement": t.value, "in_force": t.in_force,
+                                 "proof": t.proof, "left": t.left} for t in s.statements],
+                 "reason": s.reason} for s in found.ids],
+        "removed": [{"id": s.id, "revision": s.reason["revision"], "line": s.line,
+                     "statements": s.reason["statements"]} for s in found.removed],
+        "questions": found.questions,
+        "proposals": [dict(p.record, stale=p.id in found.stale) for p in found.proposals],
+        "closed": [{"id": p.id, "kind": p.record["kind"], "against": p.record["against"],
+                    "closed": p.close["closed"], "revision": p.close["revision"],
+                    "as": p.close.get("as"), "text": p.close.get("text")}
+                   for p in found.closed]}
+
+
+def run_states(argv, stdin):
+    """(exit, stdout text) of the states' form; raises Refusal for exit 2. It writes nothing."""
+    from . import allocation, intake, proposals, states
+    key, files, _as_json, _write = parse_states(argv)
+    holder = holder_of(os.getcwd())
+    if key is not None:
+        place = allocation.place_of(None, key, holder)
+        if not os.path.isfile(place.intake):
+            raise Refusal("key `%s` has no intake log %s" % (key, reqlint.shown(
+                place.intake, None)), "bad_place")
+        keys = [key]
+    else:
+        keys = allocation.keys_of(holder)
+    lists = {}
+    if keys:
+        lists = allocation.read_lists(files, stdin) if files else own_lists()
+    found, unread = [], set()
+    for k in keys:
+        place = allocation.place_of(None, k, holder)
+        history = intake.read_log(place.intake, k)
+        lines = allocation.read_log(place.log, k)
+        known = proposals.proposals_at(place, k)
+        one = states.states_of(history, lines, known, lists)
+        unread |= one.unread
+        found.append(key_object(k, one))
+    obj = {"schema": STATES_SCHEMA, "ok": True, "tool": "spec", "keys": found,
+           "lists": sorted(lists), "unread": sorted(unread)}
+    return 0, json.dumps(obj, ensure_ascii=True) + "\n"
+
+
+def main(argv, out, err, stdin=None):
     argv = list(argv)
+    if "--check" not in argv:
+        try:
+            code, text = run_states(argv, stdin if stdin is not None else sys.stdin.buffer)
+        except Refusal as exc:
+            if "--json" in argv:
+                reqlint.write(out, error_object(STATES_SCHEMA, exc))
+            reqlint.write(err, "status: %s\n" % exc.message)
+            return 2
+        reqlint.write(out, text)
+        return code
     try:
         as_json = parse_args(argv)
     except Refusal as exc:

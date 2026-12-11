@@ -202,6 +202,13 @@ def make(name, dest):
             with open(os.path.join(dest, "statements-%s.json" % repo_name), "w",
                       encoding="utf-8") as fh:
                 fh.write(json.dumps(obj, indent=2) + "\n")
+        argv = ["status", KEY, "--json"] + [w for f in lists_of(dest) for w in ("--statements", f)]
+        p = subprocess.run([LAUNCHER] + argv, cwd=repo, env=env, capture_output=True,
+                           timeout=60)
+        if p.returncode != 0:
+            raise SystemExit("%s: status: %s" % (name, p.stderr.decode()))
+        with open(os.path.join(dest, "status.json"), "wb") as fh:
+            fh.write(p.stdout)
     finally:
         shutil.rmtree(tmp, True)
 

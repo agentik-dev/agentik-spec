@@ -724,9 +724,10 @@ class Row5StatusCheck(Checkout):
                 got = json.loads(self.run_tool("status", "--check", "--json", cwd=cwd).stdout)
                 self.assertEqual((got["waiting"], got["unreadable"]), ([], []))
 
-    def test_status_without_check_exits_2_naming_check(self):
-        for argv in (["status"], ["status", "--json"], ["status", "--check", "--nosuch"],
-                     ["status", "--check", "--check"]):
+    def test_status_check_with_a_word_it_does_not_take_exits_2(self):
+        # `status` and `status --json` are the states' form since packet s4d-status
+        for argv in (["status", "--check", "--nosuch"], ["status", "--check", "--check"],
+                     ["status", "--check", "--json", "loans"]):
             with self.subTest(argv=argv):
                 p = self.run_tool(*argv)
                 self.assertEqual(p.returncode, 2)
