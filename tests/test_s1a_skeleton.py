@@ -157,10 +157,12 @@ class Row2Describe(Home):
                       {"name": "status",
                        "summary": "Show the revisions that wait for an intake.",
                        "top": False},
-                      {"name": "propose", "summary": "Write a draft spec record.",
+                      {"name": "propose", "summary": "Write a draft spec record, its lines given by "
+                       "--statement and --retires.",
                        "top": False},
                       {"name": "accept",
-                       "summary": "Accept draft spec records into the spec store.",
+                       "summary": "Accept draft spec records, each --except N.K left in a "
+                       "new draft.",
                        "top": False},
                       {"name": "reject",
                        "summary": "Reject a draft spec record, its number kept.",

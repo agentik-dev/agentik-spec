@@ -25,7 +25,7 @@ import time
 import reqlint
 
 from . import record as rec
-from . import speclog
+from . import speclog, vocab
 from .record import ident_key
 
 SCHEMA = "agentik.spec.statements/1"
@@ -543,6 +543,16 @@ def state_of(store, verb):
                       % (verb, exc), "bad_store")
 
 
+def vocabulary(store, verb):
+    """(rules that refuse, rules that only warn) of the vocabulary file found from the
+    store's top, as `vocab.vocabulary` gives them; a Refusal for a file it cannot read."""
+    try:
+        return vocab.vocabulary(store.top, _ENV)
+    except vocab.Unreadable as exc:
+        raise Refusal("%s: the vocabulary file %s; nothing written" % (verb, exc),
+                      "bad_vocabulary")
+
+
 def _leading(name):
     digits = LEADING.match(name).group(1)
     short = digits.lstrip("0") or "0"
@@ -652,13 +662,44 @@ def allocation_line(store, err):
 # propose
 
 
-def skeleton(number, title, area, date, adr=None):
+def skeleton(number, title, area, date, adr=None, lines=None):
+    """A draft's text; its `## Statements` holds `lines`, or the placeholder line where
+    `lines` is None."""
     keys = "spec: %d\ntitle: %s\nstatus: proposed\narea: %s\ndate: %s\n" % (
         number, title, area, date)
     if adr is not None:
         keys += "adr: %d\n" % adr
+    body = PLACEHOLDER % number if lines is None else "\n".join(lines)
     return "---\n%s---\n# Spec record %d: %s\n\n## Statements\n%s\n" % (
-        keys, number, title, PLACEHOLDER % number)
+        keys, number, title, body)
+
+
+def statement_lines(number, statements, retires):
+    """`- N.K S` for each of `statements`, K from 1 in order, then `- retires A.B` for each
+    of `retires`."""
+    lines = ["- %d.%d %s" % (number, k, sentence) for k, sentence in enumerate(statements, 1)]
+    return lines + ["- retires %s" % removed for removed in retires]
+
+
+def flag_value(value, verb, flag):
+    """`value` on one line, as `one_line` gives it; a Refusal where it still holds a control
+    character."""
+    found = one_line(value, verb, flag)
+    if speclog.CONTROL.search(found):
+        raise Refusal("%s: %s holds a control character; nothing written" % (verb, flag))
+    return found
+
+
+def check_draft(state, text, rules):
+    """(Record or None, refusals) of a draft's `text` read through the record's parser and
+    the acceptance check against `state`, the vocabulary's refusing `rules` with it; the
+    refusals are sentences, empty where the draft would be accepted."""
+    try:
+        parsed = rec.parse(text)
+    except rec.Malformed as exc:
+        number = front_value(text, "spec")
+        return None, ["Draft spec record %s: %s." % (number, exc)]
+    return parsed, speclog.check_accept(state, parsed, rules=rules)
 
 
 def ledger_refusal(store):
@@ -676,25 +717,38 @@ def ledger_refusal(store):
 
 
 def cmd_propose(store, opts, out, err):
+    drafting = bool(opts["statements"] or opts["retires"])
     if opts["renumber"] is not None:
-        if any(opts[k] is not None for k in ("title", "area", "adr")):
-            raise Refusal("propose: --renumber takes no --title, --area or --adr; nothing "
-                          "written")
+        if any(opts[k] is not None for k in ("title", "area", "adr")) or drafting:
+            raise Refusal("propose: --renumber takes no --title, --area, --adr, --statement "
+                          "or --retires; nothing written")
         store.needed("propose --renumber")
         return _renumber(store, opts["renumber"], out, err)
     if opts["title"] is None or opts["area"] is None:
         raise Refusal("propose: a draft needs --title and --area; nothing written")
     title = one_line(opts["title"], "propose", "--title")
     area = one_line(opts["area"], "propose", "--area")
+    statements = [flag_value(value, "propose", "--statement") for value in opts["statements"]]
+    retires = [flag_value(value, "propose", "--retires") for value in opts["retires"]]
     date = today()
     first = not store.exists()
     if first:
         ledger_refusal(store)
+    rules, codes = vocabulary(store, "propose") if drafting else ([], [])
+    parsed = None
     with held(store, "propose", err):
         first = not store.exists()
         number = next_number(store)
         draft = os.path.join(store.drafts, "%04d-%s.md" % (number, slug(title)))
-        texts = [(draft, skeleton(number, title, area, date, opts["adr"]))]
+        lines = statement_lines(number, statements, retires) if drafting else None
+        text = skeleton(number, title, area, date, opts["adr"], lines)
+        if drafting:
+            state = speclog._fold({}, []) if first else state_of(store, "propose")
+            parsed, refusals = check_draft(state, text, rules)
+            if refusals:
+                raise Refusal("propose: %s Nothing written." % " ".join(refusals), "refused",
+                              exit=1)
+        texts = [(draft, text)]
         if first:
             texts.append((store.view, speclog.live_view(FIRST_VIEW, speclog._fold({}, []))))
             attributes = os.path.join(store.top, ATTRIBUTES)
@@ -714,6 +768,8 @@ def cmd_propose(store, opts, out, err):
                       "in %s\n" % (shown(store.top), VIEW, FOLDER, ATTRIBUTES))
     reqlint.write(out, "propose: wrote %s, draft spec record %d; its number is provisional "
                   "until accept or reject logs it\n" % (store.rel(draft), number))
+    if parsed is not None:
+        reqlint.write(err, "".join(statement_warnings("propose", parsed, codes)))
     return 0
 
 
@@ -802,9 +858,10 @@ def named_twice(numbers):
 class Batch:
     """The drafts `numbers` checked in turn, each against the state the ones before it
     leave. `items` [(number, draft path, text, Record)]; `before` and `after` the states;
-    `refusals` one sentence each."""
+    `refusals` one sentence each. `texts` {number: text} stands in for a draft's bytes: a
+    draft as `--except` cuts it."""
 
-    def __init__(self, store, numbers, date):
+    def __init__(self, store, numbers, date, rules=None, texts=None):
         self.items, self.refusals = [], named_twice(numbers)
         self.before = self.after = state = state_of(store, "accept")
         if self.refusals:
@@ -820,7 +877,7 @@ class Batch:
                     % (number, FOLDER, DRAFTS))
                 continue
             try:
-                text = read_text(draft)
+                text = texts[number] if texts and number in texts else read_text(draft)
             except Refusal as exc:
                 self.refusals.append("Spec record %d: %s." % (number, exc.message))
                 continue
@@ -839,7 +896,7 @@ class Batch:
                 self.refusals.append("The draft %s must hold spec record %d and be named "
                                      "%04d-<slug>.md." % (store.rel(draft), number, number))
                 continue
-            found = speclog.check_accept(state, parsed, batch=set(numbers))
+            found = speclog.check_accept(state, parsed, batch=set(numbers), rules=rules)
             if found:
                 self.refusals += found
                 continue
@@ -848,6 +905,128 @@ class Batch:
             state = speclog._fold(records, events)
             self.items.append((number, draft, text, parsed))
         self.after = state
+
+
+EXCEPT_NONE = "--except %s names no statement that a draft of the batch adds."
+LEFT_OUT = "%s %s %s left out of spec record %d at its acceptance on %s."
+
+
+def _said(idents):
+    """`a`, `a and b`, `a, b and c`."""
+    return ", ".join(idents[:-1]) + " and " + idents[-1] if len(idents) > 1 else idents[0]
+
+
+class Cut:
+    """The drafts `numbers` with each `--except N.K` line cut. `texts` {N: the cut text};
+    `numbers` the records still accepted; `empty` the records left with no added statement,
+    whose drafts stay as they are; `left` [(N, N.K, the line's text after `- N.K`,
+    sentence)]; `retired` {N: [each `retires A.B` line the new draft takes]}; `records`
+    {N: Record} of each record cut in part; `listed` [(first, rest)] of each `left in a
+    draft:` line of the preview, in the batch's order. A Refusal for a value that is no
+    `N.K` (exit 2) and for a cut the batch cannot take (exit 1)."""
+
+    def __init__(self, store, numbers, excepted):
+        twice = named_twice(numbers)
+        if twice:
+            # a number named twice is refused before any fault of a cut
+            raise Refusal("accept: %s Nothing written." % " ".join(twice), "refused", exit=1)
+        self.texts, self.empty, self.left, self.records = {}, [], [], {}
+        self.retired, self.listed = {}, []
+        named = []
+        for raw in excepted:
+            match = rec.IDENT.match(raw.strip())
+            if not match:
+                raise Refusal("accept: --except %r is not a statement id N.K; nothing written"
+                              % raw)
+            if match.group(0) not in named:
+                named.append(match.group(0))
+        parsed, faults = {}, {}
+        for number in dict.fromkeys(numbers) if named else ():
+            draft = draft_of(store, number, "accept")
+            if draft is None:
+                continue
+            try:
+                text = read_text(draft)
+                parsed[number] = (text, rec.parse(text))
+            except Refusal as exc:
+                faults[number] = exc.message
+            except rec.Malformed as exc:
+                faults[number] = exc.at(store.rel(draft))
+        refusals = []
+        for ident in named:
+            number = int(ident.split(".")[0])
+            if number in faults:
+                # the draft's own fault, not a statement it lacks
+                refusals.append("--except %s: Spec record %d: %s." % (ident, number,
+                                                                      faults[number]))
+            elif number not in parsed or ident not in parsed[number][1].adds:
+                refusals.append(EXCEPT_NONE % ident)
+        if refusals:
+            raise Refusal("accept: %s Nothing written." % " ".join(refusals), "refused",
+                          exit=1)
+        for number, (text, record) in parsed.items():
+            ops = [op for op in record.operations if op.adds in named]
+            if not ops:
+                continue
+            lines = rec._lines(text)
+            gone = {op.line - 1 for op in ops}
+            # a `retires A.B` line is no kept statement's, so it goes with the cut ones; a
+            # `(rewords A.B)` or `(replaces A.B)` tail stays with its own statement
+            retires = [op for op in record.operations if op.kind in ("retires", "unbuilt")]
+            retired = [rec._bare(lines[op.line - 1])[len("- "):] for op in retires]
+            self.listed += [(op.adds, op.sentence) for op in ops] + [
+                tuple(line.split(" ", 1)) for line in retired]
+            if len(ops) == len(record.adds):
+                # removals alone are not accepted: its draft stays as it is, `retires` lines
+                # and all
+                self.empty.append(number)
+                continue
+            gone |= {op.line - 1 for op in retires}
+            self.texts[number] = "".join(line for i, line in enumerate(lines) if i not in gone)
+            self.records[number] = record
+            self.left += [(number, op.adds, rec._bare(lines[op.line - 1])[
+                len("- %s" % op.adds):], op.sentence) for op in ops]
+            self.retired[number] = retired
+        self.numbers = [n for n in numbers if n not in self.empty]
+        if not self.numbers:
+            raise Refusal("accept: every spec record of the batch is left with no added "
+                          "statement; nothing written", "refused", exit=1)
+
+    def drafts(self, store, batch, rules, date):
+        """[(path, text, [each line said of it])]: one new draft for each record a statement
+        was cut from, in ascending order, numbered from `next_number`, each one that
+        `accept` takes on the state `batch` leaves; a Refusal where one would not be."""
+        made, number = [], next_number(store)
+        for old in sorted(self.records):
+            record = self.records[old]
+            mine = [item for item in self.left if item[0] == old]
+            idents = [ident for _n, ident, _rest, _s in mine]
+            lines = ["- %d.%d%s" % (number, k, rest)
+                     for k, (_n, _ident, rest, _s) in enumerate(mine, 1)]
+            lines += ["- " + line for line in self.retired.get(old, ())]
+            text = skeleton(number, record.title, record.area, date, record.adr, lines)
+            _parsed, refused = check_draft(batch.after, text, rules)
+            if refused:
+                raise Refusal("accept: the draft for the statements left out of spec record "
+                              "%d would be refused: %s Nothing written."
+                              % (old, " ".join(refused)), "refused", exit=1)
+            place = os.path.join(store.drafts, "%04d-%s.md" % (number, slug(record.title)))
+            said = [LEFT_OUT % ("Statement" if len(idents) == 1 else "Statements",
+                                _said(idents), "was" if len(idents) == 1 else "were", old,
+                                date)]
+            said += ["Left in draft spec record %d: %d.%d (was %s) %s"
+                     % (number, number, k, ident, sentence)
+                     for k, (_n, ident, _r, sentence) in enumerate(mine, 1)]
+            said += ["Left in draft spec record %d: %s (was in spec record %d)"
+                     % (number, line, old) for line in self.retired.get(old, ())]
+            made.append((place, text, said))
+            number += 1
+        return made
+
+    def say(self):
+        """One line for each record left with no added statement."""
+        return "".join("Not accepted: spec record %d, every statement it adds left out; its "
+                       "draft stays as it is.\n" % number for number in self.empty)
 
 
 def with_keys(text, date, source):
@@ -915,29 +1094,41 @@ def recorded(batch):
     return "".join(lines)
 
 
-def warnings_of(batch):
-    return ["accept: warning: statement %s: %s\n" % (ident, warning)
-            for _n, _d, _t, parsed in batch.items for ident, sentence in parsed.adds.items()
-            for warning in rec.precise(sentence)[1]]
+def statement_warnings(verb, parsed, codes=()):
+    """One `<verb>: warning:` line for each warning of each statement `parsed` adds: the
+    precision check's, then each session code of the vocabulary's warning rules `codes`."""
+    return ["%s: warning: statement %s: %s\n" % (verb, ident, warning)
+            for ident, sentence in parsed.adds.items()
+            for warning in rec.precise(sentence)[1] + vocab.session_codes(sentence, codes)]
 
 
-def batch_text(store, batch):
+def warnings_of(batch, codes=()):
+    return [line for _n, _d, _t, parsed in batch.items
+            for line in statement_warnings("accept", parsed, codes)]
+
+
+def _noted(line, notes):
+    return line + ("  [%s]" % "; ".join(notes) if notes else "") + "\n"
+
+
+def batch_text(store, batch, codes=(), left=()):
     items = batch.items
     count = sum(len(parsed.adds) for _, _, _, parsed in items)
     lines = ["Accept: %d spec record%s, %d statement%s.\n" % (
         len(items), "" if len(items) == 1 else "s", count, "" if count == 1 else "s")]
     wide = max([len(ident) for item in items for ident in item[3].adds] or [0])
     for number, _draft, _text, parsed in items:
-        lines.append("spec record %d %s (%s)\n" % (number, parsed.title, parsed.area))
+        lines.append(_noted("spec record %d %s (%s)" % (number, parsed.title, parsed.area),
+                            vocab.session_codes(parsed.title, codes)))
         for ident, sentence in parsed.adds.items():
-            notes = rec.precise(sentence)[1]
-            lines.append("  %-*s %s%s\n" % (wide, ident, sentence,
-                                            "  [%s]" % "; ".join(notes) if notes else ""))
+            notes = rec.precise(sentence)[1] + vocab.session_codes(sentence, codes)
+            lines.append(_noted("  %-*s %s" % (wide, ident, sentence), notes))
         removals = ["%s %s%s" % ("retires" if kind == "unbuilt" else kind, old,
                                  " (unbuilt)" if kind == "unbuilt" else "")
                     for old, (kind, _by) in parsed.removes.items()]
         if removals:
             lines.append("  %s\n" % "; ".join(removals))
+    lines += ["left in a draft: %s %s\n" % pair for pair in left]
     old = read_text(store.view)
     new = speclog.live_view(old, batch.after)
     if new == old:
@@ -960,28 +1151,35 @@ def cmd_accept(store, opts, out, err):
         raise Refusal("accept: name one or more draft numbers; nothing written")
     store.needed("accept")
     date = today()
+    rules, codes = vocabulary(store, "accept")
+    excepted = opts["excepted"]
     if opts["preview"]:
         sound(store, "accept")
-        batch = Batch(store, numbers, date)
+        cut = Cut(store, numbers, excepted)
+        batch = Batch(store, cut.numbers, date, rules, cut.texts)
         if batch.refusals:
             raise Refusal("accept: %s Nothing written." % " ".join(batch.refusals),
                           "refused", exit=1)
-        reqlint.write(out, batch_text(store, batch))
+        reqlint.write(out, batch_text(store, batch, codes, cut.listed) + cut.say())
         return 0
     source = one_line(opts["source"], "accept", "--source")
     main_tree_only(store, "accept")
     with held(store, "accept", err):
         sound(store, "accept")
-        batch = Batch(store, numbers, date)
+        cut = Cut(store, numbers, excepted)
+        batch = Batch(store, cut.numbers, date, rules, cut.texts)
         if batch.refusals:
             raise Refusal("accept: %s Nothing written." % " ".join(batch.refusals),
                           "refused", exit=1)
+        drafts = cut.drafts(store, batch, rules, date)
         allocation_line(store, err)
-        commit_texts(accepted_texts(store, batch, source, date))
+        commit_texts(accepted_texts(store, batch, source, date)
+                     + [(path, text) for path, text, _said in drafts])
         for _number, draft, _text, _parsed in batch.items:
             _unlink(draft, "accept", err)
-    reqlint.write(out, recorded(batch))
-    reqlint.write(err, "".join(warnings_of(batch)))
+    reqlint.write(out, recorded(batch) + "".join(
+        line + "\n" for _path, _text, said in drafts for line in said) + cut.say())
+    reqlint.write(err, "".join(warnings_of(batch, codes)))
     list_gates(store, "accept", out, err)
     return 0
 
@@ -1137,6 +1335,9 @@ def cmd_statements(store, opts, out, err):
 # The command line
 
 
+# The options a verb takes any number of times, each value kept in order in a list.
+REPEATED = {"propose": {"--statement": "statements", "--retires": "retires"},
+            "accept": {"--except": "excepted"}}
 OPTIONS = {
     "propose": ({"--title": "title", "--area": "area", "--adr": "adr",
                  "--renumber": "renumber", "--repo": "repo"}, {}, False),
@@ -1159,7 +1360,9 @@ VERBS = {"propose": cmd_propose, "accept": cmd_accept, "reject": cmd_reject,
 
 def parse_args(verb, argv):
     valued, flags, takes_numbers = OPTIONS[verb]
+    repeated = REPEATED.get(verb, {})
     opts = {name: None for name in valued.values()}
+    opts.update({name: [] for name in repeated.values()})
     opts.update({name: False for name in flags.values()})
     opts["numbers"], opts["file"] = [], None
     words = list(argv)
@@ -1168,7 +1371,14 @@ def parse_args(verb, argv):
         name, value = word, None
         if word.startswith("--") and "=" in word:
             name, value = word.split("=", 1)
-        if name in valued:
+        if name in repeated:
+            if value is None:
+                if not words:
+                    raise Refusal("%s: %s needs a value; agentik spec %s --help"
+                                  % (verb, name, verb))
+                value = words.pop(0)
+            opts[repeated[name]].append(value)
+        elif name in valued:
             key = valued[name]
             if opts[key] is not None:
                 raise Refusal("%s: %s is given twice; agentik spec %s --help" % (verb, name, verb))

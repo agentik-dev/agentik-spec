@@ -28,6 +28,7 @@ Version 0.4 has the format, its lint, the intake, and the spec store:
 - the spec store, as the page [docs/spec-store.md](docs/spec-store.md) states it: `SPEC.md`, the spec records under `spec/` and their log `spec/log.jsonl`, with `agentik spec propose`, which writes a draft spec record and makes the store where there is none; `accept`, which takes drafts in, all or none, in the main working tree after the lint; `reject`; `render [--check]`, which writes `SPEC.md` or checks the store's five invariants; and `statements --json [--all]`, the statements in force as one object;
 - since 0.5, the proof, as the page [docs/spec-proof.md](docs/spec-proof.md) states it: `trace`, which tests cite each statement in force, read against a runner's Cucumber JSON report; `milestone open` and `milestone accept`, a milestone's two lines in the log; and `log`, the store's events;
 - since 0.6, `adopt FILE`, as the page [docs/spec-adopt.md](docs/spec-adopt.md) states it: the store made from a ledger's statements export, each ADR with statements a spec record under its number, the ledger's log replayed as `adopt` lines with each event kept in `as`, `SPEC.md` with the ledger's tag names and its next number, and a check of the move before any write;
+- since 0.7, `propose --statement S` and `--retires A.B`, a draft written with its statements and checked as `accept` checks it; `accept --except N.K`, a batch accepted without a statement, which goes with its record's retirements into a new draft in the same write; and the retired terms of `.agentik/vocabulary.yaml` in the precision check, as the page [docs/spec-store.md](docs/spec-store.md) states them;
 - the plugin `spec` with two commands, `/spec:doctor` and `/spec:install-cli`, and `describe --json`, `doctor [--json]` and `install-cli`.
 
 Not built yet: the tests that prove each statement; the status of each requirement's coverage, and the proposals a product side answers under `## Answered`. Each comes with a later release; until then `agentik spec status` without `--check` exits 2.
@@ -86,7 +87,7 @@ The repository follows the suite's layout: the plugin under `plugin/`, its code 
 
 ## Status
 
-Status: version 0.6. The format, its page, its lint, the intake, `status --check`, the spec store with its five verbs, the proof (`trace`, `milestone`, `log`) and `adopt`; the tests that prove each statement come next.
+Status: version 0.7. The format, its page, its lint, the intake, `status --check`, the spec store with its five verbs, the proof (`trace`, `milestone`, `log`), `adopt`, and the statements on the command line with the vocabulary's retired terms; the tests that prove each statement come next.
 
 ## Layout
 
