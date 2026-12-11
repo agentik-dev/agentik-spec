@@ -41,7 +41,7 @@ and one target:
 |---|---|
 | `statements` | a list of `<repo>/<N.K>`, a statement's id as the store reads it after the `repo` value of that repo's `agentik spec statements --json` |
 | `choices` | a list of `<repo>/<N>`, a choice in force by its number; beside `statements` or in its place |
-| `deferred` | the reason, one line, not empty |
+| `deferred` | the reason, one line of visible text, not empty: no control character (Unicode category `Cc`: a tab, ESC, NEL and the other C0 and C1 controls), no U+2028 and no U+2029; a space, a no-break space and a letter outside ASCII are written as themselves |
 | `proposal` | `P<n>`, a proposal of the return path |
 
 Each list holds one value or more, in the order given, no value twice. `statements` and
@@ -68,7 +68,7 @@ cannot take, where:
 - its `revision` is no whole number from 1 to 999999999 (`"1"`, `1.0` and `true` are none) or
   falls below the line before it;
 - it has no target, `deferred` or `proposal` beside another target, an empty list, a value
-  twice in one list, a value not of its list's form, a `deferred` that is not one line of text,
+  twice in one list, a value not of its list's form, a `deferred` that is not one line of visible text,
   or a `proposal` not of the form `P<n>` (`P0` and `P01` are not).
 
 A command that reads a log the reader refuses exits 2.
@@ -117,7 +117,7 @@ written.
 
 | exit | refused when |
 |---|---|
-| 2 | a bad argument: no key or no id, an unknown option, no target, `--defer` beside `--to` or `--choice`, a value of `--to` or `--choice` not of the line's form or given twice, a reason that is not one line, or `--proposal`, which is not built in this version (the reader takes a line to a proposal) |
+| 2 | a bad argument: no key or no id, an unknown option, no target, `--defer` beside `--to` or `--choice`, a value of `--to` or `--choice` not of the line's form or given twice, a reason that is not one line of visible text, or `--proposal`, which is not built in this version (the reader takes a line to a proposal) |
 | 2 | the date variable is set and is no date of the form `YYYY-MM-DD` |
 | 2 | the key is not of lower-case letters, digits and `-`, a letter first |
 | 2 | the working folder is in no git checkout, or the checkout's records setting is set and does not resolve |

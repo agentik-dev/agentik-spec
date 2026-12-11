@@ -11,7 +11,7 @@ import os
 from unittest import mock
 
 from tests.test_s2_intake import Checkout, R2_5, R6, TWO, desk, revised
-from tests.test_s4a_allocation_line import alloc
+from tests.test_s4a_allocation_line import BROKEN_REASONS, alloc
 
 DATE = "2026-12-01"
 THREE = revised(TWO, 3, (R6, ""), (R2_5, ""),
@@ -241,6 +241,21 @@ class Row2Usage(Desk):
                 self.assertIn(words, p.stderr)
                 self.assertTrue(p.stderr.startswith(b"allocation: "), p.stderr)
                 self.denied(2, *(argv + ("--json",)))
+
+
+    def test_a_reason_with_a_control_or_a_line_separator_is_refused(self):
+        self.take(desk(1))
+        for reason in BROKEN_REASONS:
+            with self.subTest(reason=reason):
+                p = self.denied(2, "desk", "R1.1", "--defer", reason)
+                self.assertIn(b"--defer takes a reason of one line", p.stderr)
+                self.denied(2, "desk", "R1.1", "--defer=" + reason, "--json")
+
+    def test_a_space_a_no_break_space_and_a_letter_outside_ascii_are_written_as_themselves(self):
+        self.take(desk(1))
+        self.ok("desk", "R1.1", "--defer", "naïve until the kiosk opens")
+        self.assertIn("\"deferred\":\"naïve until the kiosk opens\"".encode("utf-8"),
+                      self.read(self.alog))
 
 
 class Row2Places(Desk):

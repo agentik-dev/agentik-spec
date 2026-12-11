@@ -12,6 +12,10 @@ import time
 from tests.test_s2_intake import Checkout, module
 
 DATE = "2026-12-01"
+# reasons that are no one line of visible text: a tab, VT, FF, NEL, U+2028, U+2029, ESC, a
+# C1 control (CSI), CR and DEL
+BROKEN_REASONS = ("a\tb", "a\x0bb", "a\x0cb", "a\x85b", "a b", "a b", "a\x1b[31mred",
+                  "a\x9bb", "a\rb", "a\x7fb")
 
 
 def alloc():
@@ -125,6 +129,14 @@ class TheRefusals(Base):
         for data, words in cases:
             with self.subTest(words=words, data=data):
                 self.refused(line() + data, words)
+
+    def test_a_reason_with_a_control_or_a_line_separator_is_refused(self):
+        for reason in BROKEN_REASONS:
+            with self.subTest(reason=reason):
+                self.refused(line() + line(statements=None, deferred=reason),
+                             "line 2's `deferred` is not one line")
+        found = self.read_back(line(statements=None, deferred="naïve until the kiosk"))
+        self.assertEqual(found[0]["deferred"], "naïve until the kiosk")
 
     def test_a_value_not_of_a_statements_form_is_refused(self):
         for value in ("counter/3", "counter/3.", "/3.1", "a b/3.1", "counter/03.1",
