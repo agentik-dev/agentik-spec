@@ -1,4 +1,5 @@
-"""The spec store and its verbs: `propose`, `accept`, `reject`, `render` and `statements`.
+"""The spec store and its verbs: `propose`, `accept`, `reject`, `render`, `statements` and
+`adopt`, whose reading and check are in `adopt`.
 
 The store is at the top of the git working tree the working folder stands in, or of the
 folder `--repo DIR` names: `SPEC.md` (generated, its front matter `format: spec/1`),
@@ -246,7 +247,8 @@ def main_tree_only(store, verb):
     if branch and branch.startswith("refs/heads/"):
         branch = branch[len("refs/heads/"):]
     linked = store.git_dir != store.common_dir
-    want = front_value(read_text(store.view), "branch") or BRANCH
+    want = (front_value(read_text(store.view), "branch")
+            if os.path.lexists(store.view) else None) or BRANCH
     if linked or branch != want:
         raise Refusal("%s: this checkout is %s %s, and %s runs only in the main working tree "
                       "on branch %s; nothing written" % (
@@ -455,6 +457,31 @@ def commit_texts(texts):
         _quiet_unlink(name)
 
 
+def make_folders(store, folders, verb):
+    """Make each folder of `folders` that does not exist, in order; the list of those made.
+    A Refusal, exit 2, where one cannot be made, the ones made before it removed."""
+    made = []
+    for folder in folders:
+        if os.path.isdir(folder):
+            continue
+        try:
+            os.mkdir(folder)
+        except OSError as exc:
+            remove_folders(made)
+            raise Refusal("%s: %s: unwritable (%s); nothing written"
+                          % (verb, store.rel(folder), exc.strerror or exc), "unwritable")
+        made.append(folder)
+    return made
+
+
+def remove_folders(made):
+    for folder in reversed(made):
+        try:
+            os.rmdir(folder)
+        except OSError:
+            pass
+
+
 def _unlink(path, verb, err):
     try:
         os.remove(path)
@@ -523,7 +550,8 @@ def _leading(name):
 
 def next_number(store):
     """1 past the highest number taken: the leading number of each file in `spec/` and
-    `spec/proposed/` and each `spec` of the log."""
+    `spec/proposed/` and each `spec` of the log; never below `SPEC.md`'s `first-number`,
+    which `adopt` writes."""
     numbers = []
     for folder in (store.spec, store.drafts):
         for name in os.listdir(folder) if os.path.isdir(folder) else ():
@@ -541,6 +569,13 @@ def next_number(store):
         raise Refusal("propose: %s; `agentik spec render --check` lints the store; nothing "
                       "written" % exc, "bad_store")
     found = max(numbers, default=0) + 1
+    first = speclog.first_number(read_text(store.view)) if os.path.lexists(store.view) else None
+    if first is not None:
+        if not rec.NUMBER.match(first):
+            raise Refusal("propose: %s: first-number holds %r, and it holds a number from 1 of "
+                          "at most %d digits; `agentik spec render --check` lints the store; "
+                          "nothing written" % (VIEW, first[:40], rec.MAX_DIGITS), "bad_store")
+        found = max(found, int(first))
     if found > speclog.MAX_NUMBER:
         raise Refusal("propose: every number of %d digits is taken; nothing written"
                       % rec.MAX_DIGITS, "bad_store")
@@ -626,8 +661,8 @@ def skeleton(number, title, area, date, adr=None):
 
 
 def ledger_refusal(store):
-    """Until `adopt` exists, a first `propose` is refused where the ledger folder at the
-    top holds a file `[0-9]*.md`; its listing alone is read."""
+    """A first `propose` is refused where the ledger folder at the top holds a file
+    `[0-9]*.md`, since such a repo starts its store by `adopt`; its listing alone is read."""
     folder = os.path.join(store.top, LEDGER_FOLDER)
     try:
         names = os.listdir(folder) if os.path.isdir(folder) else ()
@@ -635,8 +670,8 @@ def ledger_refusal(store):
         names = ()
     if any(speclog.RECORD_FILE.match(name) for name in names):
         raise Refusal("propose: the checkout at %s has a ledger with records, and a repo with "
-                      "a ledger gets its spec store by `agentik spec adopt`, which a later "
-                      "version has; nothing written" % shown(store.top), "has_ledger")
+                      "a ledger starts its spec store by `agentik spec adopt`; nothing written"
+                      % shown(store.top), "has_ledger")
 
 
 def cmd_propose(store, opts, out, err):
@@ -654,7 +689,6 @@ def cmd_propose(store, opts, out, err):
     first = not store.exists()
     if first:
         ledger_refusal(store)
-    made = []
     with held(store, "propose", err):
         first = not store.exists()
         number = next_number(store)
@@ -668,18 +702,11 @@ def cmd_propose(store, opts, out, err):
                 if old and not old.endswith("\n"):
                     old += "\n"
                 texts.append((attributes, old + MERGE_LINE + "\n"))
+        made = make_folders(store, (store.spec, store.drafts), "propose")
         try:
-            for folder in (store.spec, store.drafts):
-                if not os.path.isdir(folder):
-                    os.mkdir(folder)
-                    made.append(folder)
             commit_texts(texts)
         except BaseException:
-            for folder in reversed(made):
-                try:
-                    os.rmdir(folder)
-                except OSError:
-                    pass
+            remove_folders(made)
             raise
     if first:
         reqlint.write(out, "propose: made the spec store at %s: %s, %s/ and the merge line "
@@ -1116,16 +1143,24 @@ OPTIONS = {
     "reject": ({"--reason": "reason", "--repo": "repo"}, {}, True),
     "render": ({"--repo": "repo"}, {"--check": "check"}, False),
     "statements": ({"--repo": "repo"}, {"--json": "json", "--all": "all"}, False),
+    "adopt": ({"--repo": "repo"}, {"--preview": "preview"}, "file"),
 }
+
+
+def cmd_adopt(store, opts, out, err):
+    from . import adopt
+    return adopt.cmd_adopt(store, opts, out, err)
+
+
 VERBS = {"propose": cmd_propose, "accept": cmd_accept, "reject": cmd_reject,
-         "render": cmd_render, "statements": cmd_statements}
+         "render": cmd_render, "statements": cmd_statements, "adopt": cmd_adopt}
 
 
 def parse_args(verb, argv):
     valued, flags, takes_numbers = OPTIONS[verb]
     opts = {name: None for name in valued.values()}
     opts.update({name: False for name in flags.values()})
-    opts["numbers"] = []
+    opts["numbers"], opts["file"] = [], None
     words = list(argv)
     while words:
         word = words.pop(0)
@@ -1149,12 +1184,14 @@ def parse_args(verb, argv):
         elif word.startswith("-"):
             raise Refusal("%s: no option `%s`; agentik spec %s --help"
                           % (verb, reqlint.shown(word), verb))
-        elif takes_numbers and rec.NUMBER.match(word):
+        elif takes_numbers is True and rec.NUMBER.match(word):
             opts["numbers"].append(int(word))
+        elif takes_numbers == "file" and opts["file"] is None:
+            opts["file"] = word
         else:
             raise Refusal("%s: `%s` is not %s; agentik spec %s --help"
                           % (verb, reqlint.shown(word), "a spec record number of at most 9 "
-                             "digits" if takes_numbers else "an option", verb))
+                             "digits" if takes_numbers is True else "an option", verb))
     for key in ("adr", "renumber"):
         if opts.get(key) is not None:
             if not rec.NUMBER.match(opts[key]):

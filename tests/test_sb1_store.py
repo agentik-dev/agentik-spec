@@ -396,7 +396,8 @@ class TheLedgerFolder(Temp):
         os.chmod(record, 0)
         self.addCleanup(os.chmod, record, 0o644)
         p = self.refused(["propose", "--title", "t", "--area", "a"], 2, "agentik spec adopt")
-        self.assertIn("a later version has", p.stderr.decode("utf-8"))
+        self.assertIn("starts its spec store by `agentik spec adopt`; nothing written",
+                      p.stderr.decode("utf-8"))
 
     def test_a_ledger_folder_with_no_record_is_no_bar(self):
         os.makedirs(self.path(store.LEDGER_FOLDER, "proposed"))
@@ -807,7 +808,7 @@ class TheSurface(Temp):
         answer = json.loads(self.ok("describe", "--json"))
         self.assertEqual([v["name"] for v in answer["verbs"]],
                          ["lint", "intake", "status", "propose", "accept", "reject",
-                          "statements", "render", "trace", "milestone", "log", "doctor",
+                          "statements", "render", "trace", "milestone", "log", "adopt", "doctor",
                           "describe", "install-cli"])
         self.assertFalse(any(v["top"] for v in answer["verbs"]))
         for verb in ("propose", "accept", "reject", "statements", "render"):
