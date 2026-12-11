@@ -14,22 +14,24 @@ Part of the agentik suite: [github.com/agentik-dev](https://github.com/agentik-d
 
 ## Why it exists
 
-A requirements file and the tests of a product drift apart: a requirement is changed and no test follows, or a test proves a behaviour no requirement asks for. agentik-spec holds the file to one format, [requirements/1](docs/requirements-1.md), and later releases will take each revision a person marks ready into the repository and report each requirement with the behaviour statements and the tests that cover it.
+A requirements file and the tests of a product drift apart: a requirement is changed and no test follows, or a test proves a behaviour no requirement asks for. agentik-spec holds the file to one format, [requirements/1](docs/requirements-1.md), takes each revision a person marks ready into the repository as a frozen copy and a line of its intake log, and later releases will report each requirement with the behaviour statements and the tests that cover it.
 
 ## What it does
 
-Version 0.2 has the format and its lint:
+Version 0.3 has the format, its lint, and the intake:
 
 - the page [docs/requirements-1.md](docs/requirements-1.md), which states the format for a product-side reader: the front matter, the sections, a requirement group, how a sentence is read, every rule by name, and a whole example file;
 - `plugin/lib/reqlint.py`, the lint: one file on the standard library alone, which a product's repository may carry, pinned by its SHA-256 in `plugin/lib/reqlint.sha256`;
 - `agentik spec lint <file> [--history <log>] [--json]`, which runs that lint and prints its findings and its exit code byte for byte;
+- `agentik spec intake <file> [--dry-run] [--json]`, which takes a ready revision of `requirements/<key>.md` in: the lint with the file's intake log as history, then the frozen copy `requirements/<key>/<revision>.md` and one line appended to `requirements/<key>/intake.jsonl`, and the delta of each id against the last revision (removed, added, reworded, group changed, held, released or unchanged);
+- `agentik spec status --check [--json]`, which prints one line for each requirements file whose ready revision waits for an intake, writes nothing and exits 0;
 - the plugin `spec` with two commands, `/spec:doctor` and `/spec:install-cli`, and `describe --json`, `doctor [--json]` and `install-cli`.
 
-Not built yet: the intake (the step that takes a ready revision in and writes the log `--history` reads) and the status (each requirement's coverage). Each comes with a later release; until then `agentik spec intake` and `status` exit 2 as unknown verbs.
+Not built yet: the status of each requirement's coverage, and the proposals a product side answers under `## Answered`. Each comes with a later release; until then `agentik spec status` without `--check` exits 2.
 
 ## Does it work?
 
-`agentik spec lint docs/examples/queue.md` passes the page's example file and exits 0; a file with a refused finding exits 1. `agentik spec doctor` checks the interpreter, the command on PATH, the `agentik` marketplace and the plugin, one row each, and exits 0 when none failed and none could not be read.
+`agentik spec lint docs/examples/queue.md` passes the page's example file and exits 0; a file with a refused finding exits 1. The page's worked example takes that file in as three revisions and shows each delta; `agentik spec intake <file> --dry-run` prints a delta and writes nothing. `agentik spec doctor` checks the interpreter, the command on PATH, the `agentik` marketplace and the plugin, one row each, and exits 0 when none failed and none could not be read.
 
 ## Install
 
@@ -41,6 +43,8 @@ The two lines at the top install the plugin, which runs without the terminal com
 |---|---|
 | `agentik spec --help` | lists the verbs and the exit codes |
 | `agentik spec lint <file> [--history <log>] [--json]` | checks a requirements file's form, one line a finding |
+| `agentik spec intake <file> [--dry-run] [--json]` | takes a ready revision in and prints its delta |
+| `agentik spec status --check [--json]` | lists the ready revisions that wait for an intake |
 | `agentik spec --version` | prints `agentik-spec` and the version `plugin.json` holds |
 | `agentik spec describe --json` | prints what the suite reads of the tool, one `agentik.describe/1` object |
 | `agentik spec doctor [--json]` | checks this machine for the tool, one row a check |
@@ -48,7 +52,7 @@ The two lines at the top install the plugin, which runs without the terminal com
 
 No skill, agent or hook.
 
-Exit codes: 0 done, 1 a check failed (for `lint`, a finding refused), 2 usage (an unknown verb or option, or a file that cannot be read), 3 a check that could not be read.
+Exit codes: 0 done, 1 a check failed (for `lint`, a finding refused; for `intake`, a refused revision), 2 usage (an unknown verb or option, or a file that cannot be read), 3 a check that could not be read.
 
 ## Design of record
 
@@ -68,10 +72,11 @@ The repository follows the suite's layout: the plugin under `plugin/`, its code 
 - The marketplace does not list `spec` yet: `doctor` warns on the plugin row and names the install line.
 - `claude` prints a list that cannot be read: that row is unknown and `doctor` exits 3.
 - `lint` on a file that is missing or not UTF-8 exits 2 with one line on stderr.
+- `intake` of a file that is not `requirements/<key>.md` of the records holder exits 2 and names the path it expected.
 
 ## Status
 
-Status: version 0.2. The format, its page and its lint; the intake comes next.
+Status: version 0.3. The format, its page, its lint, the intake and `status --check`; each requirement's coverage comes next.
 
 ## Layout
 
@@ -79,7 +84,7 @@ Status: version 0.2. The format, its page and its lint; the intake comes next.
 plugin/                 the plugin: .claude-plugin/plugin.json, commands/, bin/, lib/
 plugin/lib/spec/        the command's code
 plugin/lib/reqlint.py   the lint, one file, and reqlint.sha256 its sum
-docs/                   the format's page and its example files
+docs/                   the format's page, the intake's sections and the example files
 scripts/                the shared scripts and scripts/stamp
 tests/                  the test suite
 CLAUDE.md               the ledger's rendered block

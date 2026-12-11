@@ -11,9 +11,13 @@ SHA-256 (docs/requirements-1.md says how). The format's page states every rule t
 The functions a caller may import:
 
 - parse(text): the file's parts, read once, with the findings of their form;
+- front(text): the front matter alone, read as parse() reads it, from a text that may stop
+  after its closing `---`;
+- read_text(path, what): a file's text as UTF-8, or a Usage error in the program's words;
 - read_history(text, key): the lines of an intake log, or a Usage error;
 - lint(doc, history=None): every finding of the file, in line order;
 - digests(doc): the ids, groups, questions, removed ids and answers an intake line holds;
+- report(path, doc, findings, as_json): the program's output for those findings;
 - main(argv=None, out=None, err=None): the program; its output is plain text, byte for byte
   the same on any terminal, with no colour and no escape byte.
 
@@ -200,6 +204,7 @@ class Doc:
         self.lines = lines
         self.front = {}            # key: (value, line)
         self.stopped = False       # the front matter could not be read at all
+        self.end = None            # the index of the front matter's closing `---`
         self.sections = {}         # name: the line of its first heading
         self.problem = 0           # the lines of text under ## Problem
         self.goals, self.nongoals, self.qualities = [], [], []
@@ -235,8 +240,10 @@ class Doc:
 
 # ---- the parse ---------------------------------------------------------------------------
 
-def parse(text):
-    """The file's parts and the findings of their form; never raises on any text."""
+def front(text):
+    """The front matter alone, read as parse() reads it: a Doc whose `front`, `findings`,
+    `stopped` and `end` (the index of the closing `---`) are set and whose body is unread.
+    `text` may stop after the closing `---`; never raises on any text."""
     lines = text.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
@@ -260,7 +267,17 @@ def parse(text):
         doc.add(1, "front-matter", "the front matter has no closing `---`")
         doc.stopped = True
         return doc
+    doc.end = end
     _front(doc, lines, end)
+    return doc
+
+
+def parse(text):
+    """The file's parts and the findings of their form; never raises on any text."""
+    doc = front(text)
+    if doc.stopped:
+        return doc
+    lines, end = doc.lines, doc.end
     section, order_at, group = None, -1, None
     for i in range(end + 1, len(lines)):
         n, line = i + 1, lines[i]
@@ -524,7 +541,8 @@ def _quality(doc, line, n):
     found = _listed(doc, line, n, "quality", "Qualities")
     if not found:
         return
-    parts = quality_parts(found[1])
+    # read on its normal form, the one its digest is taken of, as a sentence is
+    parts = quality_parts(normal(found[1]))
     if not parts or not all(part.strip() for part in parts):
         doc.add(n, "quality", "a quality is `<name>. Scale: <unit>. Meter: <how measured>. "
                 "Must: <threshold>.`", found[0])
@@ -639,9 +657,11 @@ def read_sentence(text):
         if piece != piece.strip(", ") or (word.lower() in CLAUSE_WORDS and body[:1] == ","):
             return "pattern", "a clause begins or ends with a comma or white space"
         if word.lower() in CLAUSE_WORDS or not clauses:
-            clauses.append([word, piece])
+            clauses.append((word, [piece]))
         else:
-            clauses[-1][1] += ", " + piece
+            clauses[-1][1].append(piece)
+    # each clause's pieces are joined once, so a clause of many pieces is read in linear time
+    clauses = [(word, ", ".join(parts)) for word, parts in clauses]
     for word, clause in clauses:
         if word.lower() not in CLAUSE_WORDS:
             return "pattern", "the sentence opens with `%s`, which starts no clause (Where, " \
@@ -810,7 +830,7 @@ def digests(doc):
 
 # ---- the program -------------------------------------------------------------------------
 
-def _read(path, what):
+def read_text(path, what):
     try:
         with open(path, "rb") as fh:
             data = fh.read()
@@ -824,7 +844,7 @@ def _read(path, what):
                     "bad_file")
 
 
-def _report(path, doc, findings, as_json):
+def report(path, doc, findings, as_json):
     refused = sum(1 for f in findings if f["level"] == "refused")
     warned = len(findings) - refused
     if as_json:
@@ -897,8 +917,8 @@ def main(argv=None, out=None, err=None):
                 raise Usage("one requirements file at a time; reqlint.py --help")
         if path is None:
             raise Usage("name a requirements file; reqlint.py --help")
-        text = _read(path, "requirements file")
-        log_text = _read(log, "intake log") if log is not None else None
+        text = read_text(path, "requirements file")
+        log_text = read_text(log, "intake log") if log is not None else None
         doc = parse(text)
         history = None
         if log_text is not None:
@@ -910,7 +930,7 @@ def main(argv=None, out=None, err=None):
             except Usage as exc:
                 raise Usage("%s: %s" % (shown(log, None), exc.message), exc.code)
         findings = lint(doc, history)
-        write(out, _report(path, doc, findings, as_json))
+        write(out, report(path, doc, findings, as_json))
         return 1 if any(f["level"] == "refused" for f in findings) else 0
     except Usage as exc:
         if as_json:

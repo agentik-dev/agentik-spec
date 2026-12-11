@@ -2,15 +2,18 @@
 
     agentik-spec --help | --version | version | help [VERB]
     agentik-spec lint <file> [--history <log>] [--json]
+    agentik-spec intake <file> [--dry-run] [--json]
+    agentik-spec status --check [--json]
     agentik-spec describe --json
     agentik-spec doctor [--json]
     agentik-spec install-cli [--prefix P] [--force]
 
 Every byte a person reads leaves through `agentik_term`. An unknown verb or option exits 2 with
 one line on stderr and nothing on stdout; `--json` never changes an exit code. `describe`
-imports nothing that starts a process and writes nothing (GUIDE section 11.1). `lint` is the
-one verb whose bytes do not leave through `agentik_term`: it runs `reqlint.main`, the module
-beside this package, in this process, and its stdout, stderr and exit code are reqlint's.
+imports nothing that starts a process and writes nothing (GUIDE section 11.1). `lint` runs
+`reqlint.main`, the module beside this package, in this process, and its stdout, stderr and exit
+code are reqlint's; `intake` and `status` write through reqlint's `write` as well, so the bytes
+of these verbs do not leave through `agentik_term`.
 """
 
 import os
@@ -29,6 +32,8 @@ PLAIN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # help's order, which `describe --json` keeps; the first sentence is the verb's summary
 VERBS = (
     ("lint", "Check a requirements file's form."),
+    ("intake", "Take a ready revision of a requirements file in."),
+    ("status", "Show the revisions that wait for an intake."),
     ("doctor", "Check the tool and what it needs."),
     ("describe", "Print what the suite reads of the tool."),
     ("install-cli", "Place the tool's command on PATH."),
@@ -38,7 +43,7 @@ NAMES = tuple(name for name, _ in VERBS)
 EXITS = (
     "exit codes:",
     "  0  done (warnings pass)",
-    "  1  lint: a finding refused; doctor: a check failed",
+    "  1  lint: a finding refused; intake: refused; doctor: a check failed",
     "  2  usage: an unknown verb or option",
     "  3  a check that could not be read, and none failed",
 )
@@ -53,6 +58,29 @@ DETAIL = {
         "left the file without a removed line. --json prints one agentik.reqlint/1 object;",
         "the exit code stays the same. Output and exit are reqlint.py's, byte for byte; it",
         "writes nothing.",
+    ),
+    "intake": (
+        "usage: agentik spec intake <file> [--dry-run] [--json]",
+        "",
+        "Takes a ready revision of the requirements file <file> in: the lint, with the",
+        "file's intake log as history, then a draft refused, then a revision not above the",
+        "last refused, then the frozen copy requirements/<key>/<revision>.md and one line",
+        "appended to requirements/<key>/intake.jsonl, in the records holder's requirements",
+        "folder.",
+        "It prints the delta against the last revision, one line a class, then one closing",
+        "line. --dry-run runs every check and writes nothing; --json prints one",
+        "agentik.spec.intake/1 object. Exit 1: the lint refused, a draft, or a revision not",
+        "above the last; exit 2: usage, or a file outside its place.",
+    ),
+    "status": (
+        "usage: agentik spec status --check [--json]",
+        "",
+        "Prints one line for each requirements file of the records holder whose ready",
+        "revision is above the last one its intake log holds, with the intake command to",
+        "run, and one line for a file whose front matter or log cannot be read. It reads",
+        "each file's front matter and its log's last line alone, writes nothing and exits",
+        "0 whatever it finds; --json prints one agentik.spec.status-check/1 object. Without",
+        "--check it exits 2.",
     ),
     "doctor": (
         "usage: agentik spec doctor [--json]",
@@ -80,7 +108,7 @@ DETAIL = {
 
 def top_help():
     lines = [
-        "%s %s: checks the form of a product requirements file, format requirements/1"
+        "%s %s: checks a requirements file's form and takes a ready revision in"
         % (TOOL, VERSION),
         "",
         "usage: %s <verb> [options]" % SHOWN,
@@ -159,6 +187,18 @@ def cmd_lint(t, rest):
     return reqlint.main(rest, out=t.out.raw, err=t.err.raw)
 
 
+def cmd_intake(t, rest):
+    from . import intake
+    t.flush()
+    return intake.main(rest, out=t.out.raw, err=t.err.raw)
+
+
+def cmd_status(t, rest):
+    from . import status
+    t.flush()
+    return status.main(rest, out=t.out.raw, err=t.err.raw)
+
+
 def cmd_install_cli(t, rest):
     prefix, force, words = None, False, list(rest)
     while words:
@@ -178,7 +218,8 @@ def cmd_install_cli(t, rest):
     return agentik_install.install_cli(prefix, force=force, takes_force=True)
 
 
-COMMANDS = {"lint": cmd_lint, "doctor": cmd_doctor, "describe": cmd_describe,
+COMMANDS = {"lint": cmd_lint, "intake": cmd_intake, "status": cmd_status,
+            "doctor": cmd_doctor, "describe": cmd_describe,
             "install-cli": cmd_install_cli}
 
 

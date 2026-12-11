@@ -12,9 +12,7 @@ date: 2026-12-10
 A product keeps its requirements in a file of format requirements/1, which the product's people write and own. This tool reads that file and takes ready revisions in; it never edits one. The format's checker, `reqlint.py`, also runs in a product-side repository that does not install this tool, so it travels as one file, told from another copy by its SHA-256, and `agentik spec lint` must give the same verdict as that copy.
 
 ## Decision
-- 1.1 A verb MUST leave a live requirements file unchanged.
-- 1.2 `reqlint` MUST import the standard library alone and MUST run as one file copied out of the repo.
-- 1.3 `lint` MUST give the output and the exit code that `reqlint` gives for the same input.
+The requirements file belongs to the product side: no verb of this tool writes a live requirements file. The format's checker, `reqlint`, is one file that imports the standard library alone and runs when it is copied out of this repository with nothing beside it. `agentik spec lint` runs that same file and gives the output and the exit code that `reqlint` gives for the same input.
 
 ## Consequences
 
