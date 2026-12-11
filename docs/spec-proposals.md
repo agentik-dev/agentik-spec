@@ -126,7 +126,7 @@ object.
 | 2 | `--kind uncovered needs --proposed <sentence>, the behaviour it describes` |
 | 2 | `--proposed names at most one id, and 2 are given with --against` |
 | 2 | the places, as the allocation's writer has them: a date variable that is no date, a key that is no key or has no folder, no git checkout, a folder or log that leads out of `requirements/` through a link (the proposals log among them) |
-| 2 | a log the reader refuses; `<key>: the proposals log's last line is at revision <n>, above the intake log's last revision, <m>; nothing written`; a log that `cannot append to the proposals log` |
+| 2 | a log the reader refuses; `<key>: the proposals log's last line is at revision <n>, above the intake log's last revision, <m>; nothing written`; a log that `cannot append to the proposals log`, a link inside the folder whose target does not exist among them, which is left as it is |
 | 1 | `raise: <key>: no revision of this key is taken in` |
 | 1 | `raise: <key>: <id>: not in revision <n>, the last taken in` |
 | 1 | `raise: <key>: <id>: not of the form of a sentence or a quality` (a goal, a non-goal, a group, a question) |
