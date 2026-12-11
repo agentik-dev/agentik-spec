@@ -19,7 +19,7 @@ agentik-spec = "spec.cli:main"
 [tool.setuptools]
 package-dir = {"" = "plugin/lib"}
 packages = ["spec", "agentik_term"]
-py-modules = ["agentik_install", "agentik_records"]
+py-modules = ["agentik_install", "agentik_records", "reqlint"]
 
 [tool.setuptools.package-data]
 agentik_term = ["messages.md"]
