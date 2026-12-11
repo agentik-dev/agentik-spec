@@ -161,7 +161,8 @@ class Row2Describe(Home):
                        "--statement and --retires.",
                        "top": False},
                       {"name": "accept",
-                       "summary": "Accept draft spec records into the spec store.",
+                       "summary": "Accept draft spec records, each --except N.K left in a "
+                       "new draft.",
                        "top": False},
                       {"name": "reject",
                        "summary": "Reject a draft spec record, its number kept.",

@@ -6,7 +6,7 @@
     agentik-spec status --check [--json]
     agentik-spec propose --title T --area A [--adr N] [--statement S ...] [--retires A.B ...]
                  | --renumber N [--repo DIR]
-    agentik-spec accept N [N ...] --source S | --preview [--repo DIR]
+    agentik-spec accept N [N ...] [--except N.K ...] --source S | --preview [--repo DIR]
     agentik-spec reject N --reason R [--repo DIR]
     agentik-spec statements --json [--all] [--repo DIR]
     agentik-spec render [--check] [--repo DIR]
@@ -48,7 +48,7 @@ VERBS = (
     ("intake", "Take a ready revision of a requirements file in."),
     ("status", "Show the revisions that wait for an intake."),
     ("propose", "Write a draft spec record, its lines given by --statement and --retires."),
-    ("accept", "Accept draft spec records into the spec store."),
+    ("accept", "Accept draft spec records, each --except N.K left in a new draft."),
     ("reject", "Reject a draft spec record, its number kept."),
     ("statements", "Print the statements in force as JSON."),
     ("render", "Write SPEC.md from the spec store, or check the store."),
@@ -131,8 +131,8 @@ DETAIL = {
         "under the store's lock; a draft is written in any checkout.",
     ),
     "accept": (
-        "usage: agentik spec accept N [N ...] --source S [--repo DIR]",
-        "       agentik spec accept N [N ...] --preview [--repo DIR]",
+        "usage: agentik spec accept N [N ...] [--except N.K ...] --source S [--repo DIR]",
+        "       agentik spec accept N [N ...] [--except N.K ...] --preview [--repo DIR]",
         "",
         "Accepts drafts N, all or none, each checked against the state the ones before",
         "it leave: the records move to spec/ with date, source and status, the log gains",
@@ -140,6 +140,14 @@ DETAIL = {
         "tree on the branch SPEC.md names (branch:, main by default), under the lock,",
         "after the lint. --preview prints the batch, its warnings and the diff of SPEC.md",
         "and writes nothing. Exit 1: a refused batch, every refusal in one message.",
+        "--except N.K, any number of times, cuts statement N.K of a draft of the batch",
+        "from the text that is frozen, every other byte kept; where a statement of a",
+        "record is cut, each of its - retires A.B lines goes with it. The cut lines go",
+        "to one new draft per record, under the next numbers, in the same write, checked",
+        "against the state the batch leaves. A record with every statement cut leaves",
+        "the batch and its draft stays. --preview adds one left in a draft: line for",
+        "each line cut. A value that is no N.K is exit 2; one that names no statement a",
+        "draft of the batch adds is exit 1.",
     ),
     "reject": (
         "usage: agentik spec reject N --reason R [--repo DIR]",

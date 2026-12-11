@@ -140,7 +140,9 @@ or a store the lint refuses before a write.
   message, and nothing is written. On success one step writes each record in `spec/` with its
   `date`, `source` and status, each earlier record the batch leaves superseded (its status line
   alone changed), the log and `SPEC.md`; then the drafts go. `accept --preview` prints the
-  batch, its warnings and the diff of `SPEC.md`, and writes nothing.
+  batch, its warnings and the diff of `SPEC.md`, and writes nothing. `--except N.K` accepts a
+  draft without one of its statements (see [Accepting part of a
+  draft](#accepting-part-of-a-draft)).
 - `agentik spec reject N --reason R` freezes draft N in `spec/` as `rejected`, its placeholder
   line dropped, with one reject line; its number stays taken. Main working tree only.
 - `agentik spec render` writes `SPEC.md` from the fold under the lock, or says it is current;
@@ -318,8 +320,8 @@ off.
 
 Only the sentence of a statement a record adds is matched, with its code spans and its
 double-quoted text set aside. A hit is a refusal of the precision check, `the retired term
-'X' (fix)`, wherever that check runs: `accept`, `accept --preview` and `propose` with
-`--statement`. `adopt` runs no such check. A file that is not UTF-8, or holds a pattern that
+'X' (fix)`, wherever that check runs: `accept`, `accept --preview`, `propose` with
+`--statement` and the draft `accept --except` writes. `adopt` runs no such check. A file that is not UTF-8, or holds a pattern that
 is no regular expression, is exit 2; a store with no file behaves as it did before the file
 was read.
 
@@ -349,3 +351,76 @@ accept: warning: statement 4.2: no code span naming an identifier
 ```
 
 The term inside the quoted text passes; the warning of 4.2 is printed and passes too.
+
+## Accepting part of a draft
+
+`accept N... --except N.K`, given any number of times, with `--source` or `--preview`, accepts
+the batch without the statement N.K, which a draft of the batch adds. Its line is cut from the
+text that is frozen, every other byte kept; the record's digest and its accept line's `adds`
+and `retires` are the cut text's. A statement kept keeps its `(rewords A.B)` or `(replaces
+A.B)`; a statement cut takes its own with it. The draft file is not rewritten, and goes after
+the write as any accepted draft does. The same id given twice counts once.
+
+The rule of the retirements: where a statement of a record is cut, every `- retires A.B` line
+of that record leaves the frozen text with it, since such a line is no kept statement's.
+
+The statements cut from one record go into one new draft, in the same write as the frozen
+records: one draft for each record cut in part, in ascending order of the records' numbers,
+each under the next number `propose` would give, `spec/proposed/NNNN-<slug>.md` with the
+record's slug. It holds the record's `title`, `area` and `adr`, `status: proposed` and the
+day's `date`; its `## Statements` holds `- M.1`, `- M.2` in the order cut, each the cut line
+after its id, then the retirements moved. Accept prints the sentence that says where the
+statements came from, since a spec record has no section for it. The new draft is checked as
+`accept` checks a draft, against the state the batch leaves; one it would refuse refuses the
+batch.
+
+A record whose every added statement is named leaves the batch: its draft stays as it is, no
+new draft is made, and one line says so. A value that is no `N.K` is exit 2. A value that
+names no statement a draft of the batch adds, a batch left with no record, and a new draft
+that would be refused are exit 1, every refusal in one message, and nothing is written.
+`--preview` prints the batch as it would be frozen and one `left in a draft:` line for each
+statement and retirement cut, and builds no draft.
+
+A worked example, after the ones above: the third command accepts 6.1 alone, and 6.2 and the
+retirement of 4.2 go to draft 7.
+
+```console
+$ agentik spec propose --title 'Dumps are logged' --area Transport --statement '`spoold` MUST log each dump to `dumps.log`.' --statement '`spoold` SHOULD rotate `dumps.log` at `log_max_bytes`.' --retires 4.2
+propose: wrote spec/proposed/0006-dumps-are-logged.md, draft spec record 6; its number is provisional until accept or reject logs it
+$ agentik spec accept 6 --except 6.2 --preview
+Accept: 1 spec record, 1 statement.
+spec record 6 Dumps are logged (Transport)
+  6.1 `spoold` MUST log each dump to `dumps.log`.
+left in a draft: 6.2 `spoold` SHOULD rotate `dumps.log` at `log_max_bytes`.
+left in a draft: retires 4.2
+--- SPEC.md
++++ SPEC.md (after)
+@@ -12,3 +12,4 @@
+ - 4.1 `spoold` SHOULD cut a dump at `dump_max_bytes` and name the cut in `Dump.cut`.
+ - 4.2 A dump MUST name its size.
+ - 5.1 `spoold` MUST close a dump after `dump_timeout`, as the "window" setting said.
++- 6.1 `spoold` MUST log each dump to `dumps.log`.
+$ agentik spec accept 6 --except 6.2 --source 'the owner, in review'
+Recorded: spec record 6.
+  6.1 added: `spoold` MUST log each dump to `dumps.log`.
+Statement 6.2 was left out of spec record 6 at its acceptance on 2026-12-01.
+Left in draft spec record 7: 7.1 (was 6.2) `spoold` SHOULD rotate `dumps.log` at `log_max_bytes`.
+Left in draft spec record 7: retires 4.2 (was in spec record 6)
+```
+
+The draft `spec/proposed/0007-dumps-are-logged.md` it wrote:
+
+```markdown
+---
+spec: 7
+title: Dumps are logged
+status: proposed
+area: Transport
+date: 2026-12-01
+---
+# Spec record 7: Dumps are logged
+
+## Statements
+- 7.1 `spoold` SHOULD rotate `dumps.log` at `log_max_bytes`.
+- retires 4.2
+```
