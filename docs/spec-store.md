@@ -117,7 +117,9 @@ files agree, and `status: proposed` outside `spec/proposed/`.
 
 ## The verbs
 
-Each takes `--repo DIR`. Exit 1 is a refused batch or draft, or a problem of `render
+Each takes `--repo DIR`. A value that starts with `--` is written with `=`, as
+`--source=VALUE`: given as the next word, it is read as another option and the command is
+exit 2. Exit 1 is a refused batch or draft, or a problem of `render
 --check`; exit 2 is usage, no checkout, no store, the wrong checkout or branch, a held lock,
 or a store the lint refuses before a write.
 
