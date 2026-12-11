@@ -137,6 +137,7 @@ class Checkout(Temp):
         self.live = os.path.join(self.req, "loans.md")
         self.keydir = os.path.join(self.req, "loans")
         self.log = os.path.join(self.keydir, "intake.jsonl")
+        self.lives = [self.live]
 
     def checkout(self, name):
         path = os.path.join(self.tmp, name)
@@ -146,9 +147,25 @@ class Checkout(Temp):
         return path
 
     def run_tool(self, *argv, cwd=None, **more):
-        return subprocess.run([LAUNCHER] + list(argv), cwd=cwd or self.repo,
-                              env=dict(self.env, **more), stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        """A run of the tool; after a run of `intake`, each live file is checked as it was."""
+        before = self.live_state() if argv[:1] == ("intake",) else None
+        p = subprocess.run([LAUNCHER] + list(argv), cwd=cwd or self.repo,
+                           env=dict(self.env, **more), stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        if before is not None:
+            self.assertEqual(self.live_state(), before, "a live file changed")
+        return p
+
+    def live_state(self):
+        """Each live file's bytes, mode, modification time and inode, through a link."""
+        found = {}
+        for path in self.lives:
+            if os.path.exists(path):
+                st = os.stat(path)
+                found[path] = (self.read(path), st.st_mode, st.st_mtime_ns, st.st_ino)
+            elif os.path.lexists(path):
+                found[path] = os.readlink(path)
+        return found
 
     def snapshot(self, root=None):
         """Every folder and file under `root` (the temp folder, less the temp home, where the
@@ -170,14 +187,9 @@ class Checkout(Temp):
         return found
 
     def intake(self, text, *more, **env):
-        """The live file written as `text`, then `intake` of it; the live file's bytes are
-        checked equal after the run."""
-        data = text if isinstance(text, bytes) else text.encode("utf-8")
-        self.write(self.live, data)
-        p = self.run_tool("intake", "requirements/loans.md", *more, **env)
-        with open(self.live, "rb") as fh:
-            self.assertEqual(fh.read(), data, "the live file changed")
-        return p
+        """The live file written as `text`, then `intake` of it, which `run_tool` checks."""
+        self.write(self.live, text if isinstance(text, bytes) else text.encode("utf-8"))
+        return self.run_tool("intake", "requirements/loans.md", *more, **env)
 
     def taken(self, text, *more, **env):
         p = self.intake(text, *more, **env)
@@ -518,10 +530,43 @@ class Row3Refusals(Checkout):
     def test_a_folder_in_no_checkout_exits_2(self):
         loose = self.write(os.path.join(self.tmp, "loose", "requirements", "loans.md"), desk(1))
         before = self.snapshot()
+        self.lives.append(loose)
         p = self.run_tool("intake", loose, cwd=self.tmp)
         self.assertEqual((p.returncode, p.stdout), (2, b""))
+        self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
         self.assertIn(b"no git checkout", p.stderr)
         self.assertEqual(self.snapshot(), before)
+
+    def test_records_unset_or_broken_exit_2_on_one_stderr_line(self):
+        genv = dict(GIT_AUTHOR_NAME="test", GIT_COMMITTER_NAME="test", GIT_AUTHOR_EMAIL="test",
+                    GIT_COMMITTER_EMAIL="test")
+        self.write(os.path.join(self.repo, ".hygiene-allow"), b"records: out\n")
+        for argv in (["add", ".hygiene-allow"], ["commit", "-q", "-m", "out"]):
+            subprocess.run(["git", "-C", self.repo] + argv, env=dict(self.env, **genv),
+                           check=True, stdin=subprocess.DEVNULL, timeout=30)
+        self.write(self.live, desk(1))
+        for state, value in (("unset", None), ("broken", "relative/folder")):
+            with self.subTest(state=state):
+                if value:
+                    subprocess.run(["git", "-C", self.repo, "config", "--local",
+                                    "agentik.records", value], env=self.env, check=True,
+                                   timeout=30)
+                before = self.snapshot()
+                p = self.run_tool("intake", "requirements/loans.md")
+                self.assertEqual((p.returncode, p.stdout), (2, b""), p.stderr)
+                self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
+                self.assertIn(state.encode(), p.stderr)
+                self.assertEqual(self.snapshot(), before)
+
+    def test_a_write_that_fails_after_the_temp_file_leaves_none(self):
+        self.taken(desk(1))
+        os.makedirs(os.path.join(self.keydir, "2.md"))
+        log = self.read(self.log)
+        p = self.intake(desk(2))
+        self.assertEqual((p.returncode, p.stdout), (2, b""), p.stderr)
+        self.assertEqual(len(p.stderr.splitlines()), 1, p.stderr)
+        self.assertEqual(sorted(os.listdir(self.keydir)), ["1.md", "2.md", "intake.jsonl"])
+        self.assertEqual(self.read(self.log), log)
 
     def test_a_log_reqlint_cannot_read_and_a_file_not_utf8_exit_2(self):
         self.taken(desk(1))
@@ -570,6 +615,7 @@ class HolderOutside(Checkout):
         subprocess.run(["git", "-C", self.repo, "config", "--local", "agentik.records",
                         records], env=self.env, check=True, timeout=30)
         self.hq_live = os.path.join(hq, "requirements", "loans.md")
+        self.lives.append(self.hq_live)
 
     def test_the_holders_file_is_taken_in_and_the_checkouts_own_is_refused(self):
         self.write(self.live, desk(1))
