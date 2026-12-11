@@ -204,7 +204,7 @@ def converted_item(number):
         item.update(statements=[{"id": i, "text": t, "rewords": [], "replaces": []}
                                 for i, t in D2_STATEMENTS], coverage=D2_COVERAGE)
     elif number == 3:
-        item.update(status="superseded", coverage=D3_COVERAGE)
+        item.update(status="superseded", prose=True, coverage=D3_COVERAGE)
     else:
         text = IMPORTED[number][2]
         item.update(status="imported", statements=[{"id": "%d.0" % number, "text": text,
