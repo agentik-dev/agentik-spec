@@ -297,7 +297,7 @@ class TheDigests(Lint):
 
 
 class TheDeskPair(Lint):
-    """Section 3 line 3: the probe-shaped pair, and the log's line equal to --json of 1.md."""
+    """Section 3 line 3: the long pair, and the log's line equal to --json of 1.md."""
 
     def test_json_of_revision_1_prints_what_the_logs_line_holds(self):
         got = json.loads(self.program("desk/1.md", "--json").stdout.decode("utf-8"))
@@ -310,7 +310,7 @@ class TheDeskPair(Lint):
         for key in ("ids", "groups", "questions", "removed", "answered"):
             self.assertEqual(line[key], got[key], key)
 
-    def test_the_pair_has_the_probes_shape(self):
+    def test_the_long_pair_has_its_counts(self):
         got = json.loads(self.program("desk/1.md", "--json").stdout.decode("utf-8"))
         ids = list(got["ids"])
         self.assertEqual(len([i for i in ids if i[0] == "G"]), 2)
@@ -343,7 +343,7 @@ class TheOneFile(Lint):
                 self.assertEqual(node.level, 0)
                 names.add(node.module.split(".")[0])
         self.assertTrue(names)
-        self.assertLessEqual(names, {"hashlib", "json", "re", "sys"})
+        self.assertLessEqual(names, {"hashlib", "json", "re", "sys", "unicodedata"})
 
     def test_a_copy_alone_in_an_empty_folder_passes_a_good_file_and_writes_nothing(self):
         exe = FLOOR if os.access(FLOOR, os.X_OK) else sys.executable
@@ -466,6 +466,58 @@ class OneTextOneVerdict(Lint):
                                "usage/log-revision.jsonl"])
             self.assertEqual((p.returncode, p.stdout), (2, b""), (exe, p.stderr))
             self.assertIn(b": line 2 ", p.stderr)
+
+
+class MessagesAndPaths(Lint):
+    """A finding's text and its path: format characters replaced, a path never cut, the
+    first line's fault named."""
+
+    def test_a_format_or_control_character_in_a_finding_is_replaced(self):
+        self.assertEqual(module().shown("a\u202eb\u200bc\x1bd\x00e"), "a?b?c?d?e")
+        with open(os.path.join(FIXTURES, "refused", "format.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        path = os.path.join(self.tmp, "rtl.md")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text.replace("format: ", "format: req\u202eui\u2066", 1))
+        p = self.program(path)
+        self.assertEqual(p.returncode, 1)
+        self.assertNotIn("\u202e".encode("utf-8"), p.stdout)
+        self.assertNotIn("\u2066".encode("utf-8"), p.stdout)
+        self.assertIn(b"req?ui?", p.stdout)
+
+    def test_a_long_path_is_never_cut_and_its_control_characters_are_replaced(self):
+        rel = os.path.join("d" * 120, "e" * 120, "q\x1bx.md")
+        os.makedirs(os.path.join(self.tmp, os.path.dirname(rel)))
+        shutil.copy(os.path.join(FIXTURES, "refused", "status.md"), os.path.join(self.tmp, rel))
+        shown = rel.replace("\x1b", "?")
+        p = self.program(rel, cwd=self.tmp)
+        self.assertEqual(p.returncode, 1)
+        for line in p.stdout.decode("utf-8").splitlines():
+            self.assertTrue(line.startswith(shown + ":") or line.startswith("reqlint: " + shown
+                                                                          + ": "), line)
+        self.assertNotIn(b"\x1b", p.stdout + p.stderr)
+        gone = self.program(rel + ".absent", cwd=self.tmp)
+        self.assertEqual(gone.returncode, 2)
+        self.assertTrue(gone.stderr.decode("utf-8").startswith("reqlint: %s.absent: " % shown))
+
+    def test_the_first_lines_message_names_a_carriage_return_a_mark_or_no_text(self):
+        for name, said in (("crlf", "a carriage return"), ("bom", "a byte-order mark"),
+                           ("empty", "the file is empty")):
+            p = self.program("refused/%s.md" % name)
+            self.assertEqual(p.returncode, 1)
+            self.assertIn(("1: front-matter: line 1 is not `---`: ").encode(), p.stdout)
+            self.assertIn(said.encode(), p.stdout)
+
+    def test_a_blank_log_line_is_unreadable_and_the_final_newline_is_none(self):
+        reqlint = module()
+        with open(os.path.join(EXAMPLES, "queue.intake.jsonl"), encoding="utf-8") as fh:
+            line = fh.readline().rstrip("\n")
+        self.assertEqual(len(reqlint.read_history(line + "\n" + line + "\n", "queue")), 2)
+        self.assertEqual(reqlint.read_history("", "queue"), [])
+        for text, n in ((line + "\n\n" + line, 2), ("\n" + line, 1), (line + "\n \n", 2)):
+            with self.assertRaises(reqlint.Usage) as caught:
+                reqlint.read_history(text, "queue")
+            self.assertEqual(caught.exception.message, "line %d is blank" % n)
 
 
 class TheBytesWhateverTheLocale(Lint):

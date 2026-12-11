@@ -25,6 +25,7 @@ import hashlib
 import json
 import re
 import sys
+import unicodedata
 
 FORMAT = "requirements/1"
 SCHEMA = "agentik.reqlint/1"
@@ -71,7 +72,6 @@ PHRASES = (
 VAGUE = tuple((word, re.compile(r"\b%s\b" % word, re.IGNORECASE))
               for word in ("some", "about", "fast", "easy"))
 SPAN = re.compile(r"`([^`]+)`")
-CONTROL = re.compile("[\x00-\x1f\x7f-\x9f]")
 
 HELP = """usage: reqlint.py <file> [--history <log>] [--json]
        reqlint.py --help | --version
@@ -112,9 +112,11 @@ def group_of(sentence_id):
 
 
 def shown(text, room=40):
-    """A word of the file in a message: no control character, cut at `room`."""
-    text = CONTROL.sub("?", text)
-    return text if len(text) <= room else text[:room - 3] + "..."
+    """A word of the file in a message, cut at `room` where it is given (a path is never
+    cut), with each control or format character (Unicode categories Cc and Cf) made `?`."""
+    if room is not None and len(text) > room:
+        text = text[:room - 3] + "..."
+    return "".join("?" if unicodedata.category(c) in ("Cc", "Cf") else c for c in text)
 
 
 def normal(text):
@@ -180,6 +182,7 @@ class Group:
         self.sentences = []
         self.examples = []
         self.open = None           # the example whose steps the next indented line continues
+        self.gap = None            # (example, line) where a blank line closed an example
 
 
 class Example:
@@ -204,6 +207,8 @@ class Doc:
         self.answered, self.removed = [], []
         self.defined = {}          # id: the line that defines it
         self.findings = []
+        self.skipped = 0           # groups skipped for their heading
+        self.unread = set()        # sentence and group ids seen only in a skipped group
 
     def add(self, line, rule, message, id_=None, level="refused"):
         self.findings.append({"line": line, "level": level, "rule": rule, "id": id_,
@@ -235,9 +240,15 @@ def parse(text):
     lines = text.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
+    # spaces and tabs at a line's end are dropped; a carriage return or a byte-order mark stays
+    lines = [line.rstrip(" \t") for line in lines]
     doc = Doc(lines)
     if not lines or lines[0] != "---":
-        doc.add(1, "front-matter", "line 1 is not `---`")
+        doc.add(1, "front-matter", "line 1 is not `---`%s" % (
+            ": the file is empty" if not lines else
+            ": the file opens with a byte-order mark" if lines[0].startswith("\ufeff") else
+            ": it ends with a carriage return (CRLF line ends)" if lines[0].endswith("\r")
+            else ""))
         doc.stopped = True
         return doc
     end = None
@@ -305,7 +316,7 @@ def parse(text):
             doc.add(last, "section-missing", "no `## %s`" % name)
     if "Problem" in doc.sections and not doc.problem:
         doc.add(doc.sections["Problem"], "section-missing", "`## Problem` holds no text")
-    if "Requirements" in doc.sections and not doc.groups:
+    if "Requirements" in doc.sections and not doc.groups and not doc.skipped:
         doc.add(doc.sections["Requirements"], "section-missing",
                 "`## Requirements` holds no group")
     return doc
@@ -348,6 +359,7 @@ def _open(doc, line, n):
     m = GROUP_HEAD.match(line)
     if not m or kind_of(m.group(1)) != "group" or not (m.group(2) or "").strip():
         doc.add(n, "id-form", "a group's heading is `### R<n>: <heading>`")
+        doc.skipped += 1
         return Group(None, None, n)
     group = Group(m.group(1), m.group(2).strip(), n)
     doc.define(group.id, n)
@@ -375,8 +387,14 @@ def _close(doc, group):
 
 def _group_line(doc, group, line, n):
     if group.skip:
+        # the sentences of a skipped group are not read, and their ids raise no second finding
+        m = ITEM.match(line) if line.startswith("- ") else None
+        if m and kind_of(m.group(1)) == "sentence":
+            doc.unread.update((m.group(1), group_of(m.group(1))))
         return
     if not line.strip():
+        if group.open is not None:
+            group.gap = (group.open, n)
         group.open = None
         return
     if not group.seen:
@@ -387,15 +405,21 @@ def _group_line(doc, group, line, n):
             return
         doc.add(n, "priority", "the first line under %s is not `Priority: must`, `should` or "
                 "`could`" % group.id, group.id)
-        if line.startswith("Priority:"):
+        if line.lower().startswith("priority"):
             return
     if line[:1] in (" ", "\t"):
+        if group.open is None and group.gap is not None:
+            # a blank line inside an example: one finding, and the steps read on
+            group.open, at = group.gap
+            group.gap = None
+            if not group.open.bad:
+                doc.add(at, "example", "a blank line inside the example", group.open.id)
         if group.open is None:
             doc.add(n, "group-line", "an indented line that is no example's step", group.id)
         else:
             _step(doc, group.open, line, n)
         return
-    group.open = None
+    group.open, group.gap = None, None
     if line.startswith("Priority:"):
         doc.add(n, "group-line", "a second `Priority:` line", group.id)
     elif line.startswith("As "):
@@ -590,6 +614,8 @@ def read_sentence(text):
     # step 1: one full stop at the end
     if not text.endswith(".") or text.endswith(".."):
         return "pattern", "the sentence does not end with one full stop"
+    if ". " in text[:-1]:
+        return "pattern", "a full stop inside the sentence: an item holds one sentence"
     m = SHALL.search(text)
     before, after = text[:m.start()], text[m.end():-1]
     # step 2: the subject, the last piece before ` shall `
@@ -653,9 +679,12 @@ def read_sentence(text):
 def read_history(text, key=None):
     """The intake log's lines as objects; a Usage error names the line that cannot be read."""
     found = []
-    for n, raw in enumerate(text.split("\n"), 1):
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()                # the file's final newline is no blank line
+    for n, raw in enumerate(lines, 1):
         if not raw.strip():
-            continue
+            raise Usage("line %d is blank" % n, "bad_log")
         try:
             # a number too long to be a revision is read as None, so no interpreter's limit
             # on the length of a whole number decides whether the line can be read
@@ -717,12 +746,12 @@ def lint(doc, history=None):
                 item.id, "warning")
     removed = doc.removed_ids()
     for q in doc.questions:
-        absent = [id_ for id_ in q.named if id_ not in doc.defined]
+        absent = [id_ for id_ in q.named if id_ not in doc.defined and id_ not in doc.unread]
         if absent:
             add(q.line, "question-id", "%s names %s, which the file does not define"
                 % (q.id, ", ".join(absent)), q.id)
     for a in doc.answered:
-        if a.taken_as and a.taken_as not in doc.defined:
+        if a.taken_as and a.taken_as not in doc.defined and a.taken_as not in doc.unread:
             add(a.line, "answered", "%s is taken as %s, which the file does not define"
                 % (a.id, a.taken_as), a.id)
     for r in doc.removed:
@@ -737,7 +766,8 @@ def lint(doc, history=None):
                 if id_ in seen:
                     continue
                 seen.add(id_)
-                if id_ in doc.defined or id_ in removed or group_of(id_) in removed:
+                if id_ in doc.defined or id_ in removed or group_of(id_) in removed \
+                        or id_ in doc.unread or group_of(id_) in doc.unread:
                     continue
                 add(at, "history-missing", "%s, in revision %s, is neither in the file nor "
                     "on a removed line" % (shown(id_), shown(str(entry.get("revision")))), id_)
@@ -785,12 +815,12 @@ def _read(path, what):
         with open(path, "rb") as fh:
             data = fh.read()
     except OSError as exc:
-        raise Usage("%s: cannot read the %s (%s)" % (shown(path, 200), what,
+        raise Usage("%s: cannot read the %s (%s)" % (shown(path, None), what,
                     exc.strerror or exc.__class__.__name__), "bad_file")
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError as exc:
-        raise Usage("%s: the %s is not UTF-8 (byte %d)" % (shown(path, 200), what, exc.start + 1),
+        raise Usage("%s: the %s is not UTF-8 (byte %d)" % (shown(path, None), what, exc.start + 1),
                     "bad_file")
 
 
@@ -807,7 +837,7 @@ def _report(path, doc, findings, as_json):
         if not refused:
             obj.update(digests(doc))
         return json.dumps(obj, ensure_ascii=True) + "\n"
-    name = shown(path, 200)
+    name = shown(path, None)
     lines = []
     for f in findings:
         lines.append("%s:%d: %s%s: %s" % (name, f["line"], "warning: " if f["level"] == "warning"
@@ -873,9 +903,12 @@ def main(argv=None, out=None, err=None):
         history = None
         if log_text is not None:
             try:
-                history = read_history(log_text, doc.value("key"))
+                # the log's key is compared only with a key of the right form, so a file
+                # with a bad key shows its `key` finding
+                key = doc.value("key")
+                history = read_history(log_text, key if key and KEY_VALUE.match(key) else None)
             except Usage as exc:
-                raise Usage("%s: %s" % (shown(log, 200), exc.message), exc.code)
+                raise Usage("%s: %s" % (shown(log, None), exc.message), exc.code)
         findings = lint(doc, history)
         write(out, _report(path, doc, findings, as_json))
         return 1 if any(f["level"] == "refused" for f in findings) else 0

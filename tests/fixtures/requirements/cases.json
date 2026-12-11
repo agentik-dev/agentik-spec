@@ -601,6 +601,131 @@
    "findings": []
   },
   {
+   "name": "a file with CRLF line ends",
+   "file": "refused/crlf.md",
+   "history": null,
+   "exit": 1,
+   "findings": [
+    {
+     "rule": "front-matter",
+     "line": 1,
+     "level": "refused"
+    }
+   ]
+  },
+  {
+   "name": "a file that opens with a byte-order mark",
+   "file": "refused/bom.md",
+   "history": null,
+   "exit": 1,
+   "findings": [
+    {
+     "rule": "front-matter",
+     "line": 1,
+     "level": "refused"
+    }
+   ]
+  },
+  {
+   "name": "an empty file",
+   "file": "refused/empty.md",
+   "history": null,
+   "exit": 1,
+   "findings": [
+    {
+     "rule": "front-matter",
+     "line": 1,
+     "level": "refused"
+    }
+   ]
+  },
+  {
+   "name": "spaces and tabs at a line's end",
+   "file": "pass/trailing-space.md",
+   "history": null,
+   "exit": 0,
+   "findings": []
+  },
+  {
+   "name": "the only group's heading with a bad id",
+   "file": "refused/group-heading.md",
+   "history": null,
+   "exit": 1,
+   "findings": [
+    {
+     "rule": "id-form",
+     "line": 25,
+     "level": "refused"
+    }
+   ]
+  },
+  {
+   "name": "a Priority line in another letter case",
+   "file": "refused/priority-case.md",
+   "history": null,
+   "exit": 1,
+   "findings": [
+    {
+     "rule": "priority",
+     "line": 26,
+     "level": "refused"
+    }
+   ]
+  },
+  {
+   "name": "a blank line inside an example",
+   "file": "refused/example-blank.md",
+   "history": null,
+   "exit": 1,
+   "findings": [
+    {
+     "rule": "example",
+     "line": 35,
+     "level": "refused"
+    }
+   ]
+  },
+  {
+   "name": "two sentences in one item",
+   "file": "refused/two-sentences.md",
+   "history": null,
+   "exit": 1,
+   "findings": [
+    {
+     "rule": "pattern",
+     "line": 29,
+     "level": "refused"
+    }
+   ]
+  },
+  {
+   "name": "full stops inside a number and a version",
+   "file": "pass/decimal.md",
+   "history": null,
+   "exit": 0,
+   "findings": []
+  },
+  {
+   "name": "a bad key with a log",
+   "file": "refused/key-log.md",
+   "history": "refused/key-log.jsonl",
+   "exit": 1,
+   "findings": [
+    {
+     "rule": "key",
+     "line": 3,
+     "level": "refused"
+    }
+   ]
+  },
+  {
+   "name": "a blank line inside a log",
+   "file": "usage/log-blank.md",
+   "history": "usage/log-blank.jsonl",
+   "exit": 2,
+   "findings": []
+  },
+  {
    "name": "a file that is not UTF-8",
    "file": "usage/not-utf8.md",
    "history": null,
@@ -629,21 +754,21 @@
    "findings": []
   },
   {
-   "name": "the probe-shaped pair, revision 1",
+   "name": "the long pair, revision 1",
    "file": "desk/1.md",
    "history": null,
    "exit": 0,
    "findings": []
   },
   {
-   "name": "the probe-shaped pair, revision 2",
+   "name": "the long pair, revision 2",
    "file": "desk/2.md",
    "history": null,
    "exit": 0,
    "findings": []
   },
   {
-   "name": "the probe-shaped pair, revision 2 against revision 1's line",
+   "name": "the long pair, revision 2 against revision 1's line",
    "file": "desk/2.md",
    "history": "desk/intake.jsonl",
    "exit": 0,
