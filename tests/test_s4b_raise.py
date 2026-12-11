@@ -367,6 +367,96 @@ class AtOnce(Raise):
         self.assertFalse(os.path.lexists(self.plog))
         self.assertEqual(self.snapshot(), before)
 
+    def test_a_call_that_waited_on_a_log_its_maker_removed_makes_it_again(self):
+        self.take(desk(1))
+        fd = os.open(self.plog, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o666)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            p = bounded(self, self.started(self.repo))
+            time.sleep(0.5)
+            self.assertIsNone(p.poll())
+            os.unlink(self.plog)
+        finally:
+            os.close(fd)
+        self.assertEqual(self.ended([p]), ["P1"])
+        self.assertEqual([x["id"] for x in self.records()], ["P1"])
+
+
+def bounded(test, p, within=10):
+    """`p`, whose `communicate` fails `test` where the call is still running `within` seconds
+    after it is asked: a call that never ends cannot hang the suite."""
+    talk = p.communicate
+
+    def communicate(timeout=None):
+        try:
+            return talk(timeout=within)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            try:
+                talk(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            test.fail("the call was still running after %d s" % within)
+    p.communicate = communicate
+    return p
+
+
+class LinkedLog(Raise):
+    """A proposals log that is a link inside the key's folder: through to a file that exists,
+    and refused, at once and with nothing written, where the link's target does not exist."""
+
+    WRITE = ("desk", "--kind", "remark", "--from", "a", "--reason", "b")
+
+    def run_bounded(self, verb, *argv):
+        p = bounded(self, subprocess.Popen(
+            [LAUNCHER, verb] + list(argv), cwd=self.repo,
+            env=dict(self.env, AGENTIK_SPEC_DATE=DATE), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+        out, err = p.communicate()
+        return p.returncode, out, err
+
+    def refused(self, verb, *argv):
+        before = self.snapshot()
+        code, out, err = self.run_bounded(verb, *argv)
+        self.assertEqual(code, 2, (out, err))
+        self.assertEqual(len(err.splitlines()), 1, err)
+        self.assertIn(b"the proposals log", err)
+        self.assertEqual(self.snapshot(), before)
+        return err
+
+    def dangling(self, links):
+        self.take(desk(1))
+        for name, target in links:
+            os.symlink(target, os.path.join(self.keydir, name))
+        for verb, argv in (("raise", self.WRITE), ("raise", self.WRITE + ("--dry-run",)),
+                           ("allocation", ("--check", "desk"))):
+            with self.subTest(verb=verb, argv=argv):
+                err = self.refused(verb, *argv)
+                if verb == "raise":
+                    self.assertTrue(err.startswith(b"raise: "), err)
+        self.assertFalse(os.path.exists(self.plog))
+        self.assertEqual(os.readlink(self.plog), links[0][1])
+
+    def test_a_link_to_a_name_that_does_not_exist_is_refused(self):
+        self.dangling([("proposals.jsonl", "elsewhere.jsonl")])
+        self.assertFalse(os.path.lexists(os.path.join(self.keydir, "elsewhere.jsonl")))
+
+    def test_a_link_to_a_link_whose_target_does_not_exist_is_refused(self):
+        self.dangling([("proposals.jsonl", "second.jsonl"), ("second.jsonl", "elsewhere.jsonl")])
+        self.assertEqual(os.readlink(os.path.join(self.keydir, "second.jsonl")),
+                         "elsewhere.jsonl")
+        self.assertFalse(os.path.lexists(os.path.join(self.keydir, "elsewhere.jsonl")))
+
+    def test_a_link_to_a_file_that_exists_is_written_through(self):
+        self.take(desk(1))
+        real = os.path.join(self.keydir, "real.jsonl")
+        self.write(real, b"")
+        os.symlink("real.jsonl", self.plog)
+        code, out, err = self.run_bounded("raise", *self.WRITE)
+        self.assertEqual((code, err), (0, b""), out)
+        self.assertEqual(os.readlink(self.plog), "real.jsonl")
+        self.assertEqual([x["id"] for x in self.p.read_log(real, "desk")], ["P1"])
+
 
 class Numbered(Raise):
     def test_the_id_comes_from_the_records_and_not_the_lines(self):

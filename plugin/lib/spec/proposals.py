@@ -354,7 +354,8 @@ def _held(path):
     """(fd, made): the log at `path` open to append, made where absent (`made` true), under an
     exclusive `flock` that the close of `fd` releases. A call waits for the lock as long as
     another holds it; where the log it waited on was removed meanwhile by a maker that refused,
-    it opens the log anew."""
+    it opens the log anew. Each repeat follows a change of what is at the name: a name that is
+    there and cannot be opened, a link whose target does not exist among them, is an OSError."""
     while True:
         made = True
         try:
@@ -364,6 +365,8 @@ def _held(path):
             try:
                 fd = os.open(path, os.O_RDWR | os.O_APPEND)
             except FileNotFoundError:
+                if os.path.islink(path):
+                    raise
                 continue
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
