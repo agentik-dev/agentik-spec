@@ -18,16 +18,17 @@ A requirements file and the tests of a product drift apart: a requirement is cha
 
 ## What it does
 
-Version 0.3 has the format, its lint, and the intake:
+Version 0.4 has the format, its lint, the intake, and the spec store:
 
 - the page [docs/requirements-1.md](docs/requirements-1.md), which states the format for a product-side reader: the front matter, the sections, a requirement group, how a sentence is read, every rule by name, and a whole example file;
 - `plugin/lib/reqlint.py`, the lint: one file on the standard library alone, which a product's repository may carry, pinned by its SHA-256 in `plugin/lib/reqlint.sha256`;
 - `agentik spec lint <file> [--history <log>] [--json]`, which runs that lint and prints its findings and its exit code byte for byte;
 - `agentik spec intake <file> [--dry-run] [--json]`, which takes a ready revision of `requirements/<key>.md` in: the lint with the file's intake log as history, then the frozen copy `requirements/<key>/<revision>.md` and one line appended to `requirements/<key>/intake.jsonl`, and the delta of each id against the last revision (removed, added, reworded, group changed, held, released or unchanged);
 - `agentik spec status --check [--json]`, which prints one line for each requirements file whose ready revision waits for an intake, writes nothing and exits 0;
+- the spec store, as the page [docs/spec-store.md](docs/spec-store.md) states it: `SPEC.md`, the spec records under `spec/` and their log `spec/log.jsonl`, with `agentik spec propose`, which writes a draft spec record and makes the store where there is none; `accept`, which takes drafts in, all or none, in the main working tree after the lint; `reject`; `render [--check]`, which writes `SPEC.md` or checks the store's five invariants; and `statements --json [--all]`, the statements in force as one object;
 - the plugin `spec` with two commands, `/spec:doctor` and `/spec:install-cli`, and `describe --json`, `doctor [--json]` and `install-cli`.
 
-Not built yet: the status of each requirement's coverage, and the proposals a product side answers under `## Answered`. Each comes with a later release; until then `agentik spec status` without `--check` exits 2.
+Not built yet: `adopt`, which takes a ledger's statements over; the tests that prove each statement; the status of each requirement's coverage, and the proposals a product side answers under `## Answered`. Each comes with a later release; until then `agentik spec status` without `--check` exits 2.
 
 ## Does it work?
 
@@ -45,6 +46,11 @@ The two lines at the top install the plugin, which runs without the terminal com
 | `agentik spec lint <file> [--history <log>] [--json]` | checks a requirements file's form, one line a finding |
 | `agentik spec intake <file> [--dry-run] [--json]` | takes a ready revision in and prints its delta |
 | `agentik spec status --check [--json]` | lists the ready revisions that wait for an intake |
+| `agentik spec propose --title T --area A [--adr N]` | writes a draft spec record; `--renumber N` gives a draft the next number |
+| `agentik spec accept N [N ...] --source S` | accepts drafts into the spec store; `--preview` prints the batch and writes nothing |
+| `agentik spec reject N --reason R` | freezes a draft as rejected, its number kept |
+| `agentik spec statements --json [--all]` | prints the statements in force, and with `--all` the removed ones |
+| `agentik spec render [--check]` | writes `SPEC.md`, or checks the store and lists each problem |
 | `agentik spec --version` | prints `agentik-spec` and the version `plugin.json` holds |
 | `agentik spec describe --json` | prints what the suite reads of the tool, one `agentik.describe/1` object |
 | `agentik spec doctor [--json]` | checks this machine for the tool, one row a check |
@@ -52,7 +58,7 @@ The two lines at the top install the plugin, which runs without the terminal com
 
 No skill, agent or hook.
 
-Exit codes: 0 done, 1 a check failed (for `lint`, a finding refused; for `intake`, a refused revision), 2 usage (an unknown verb or option, or a file that cannot be read), 3 a check that could not be read.
+Exit codes: 0 done, 1 a check failed (for `lint`, a finding refused; for `intake`, a refused revision; for `accept` and `reject`, a refused batch or draft; for `render --check`, a problem), 2 usage (an unknown verb or option, or a file that cannot be read; for the store's verbs also no checkout, no store, the wrong checkout or branch, a held lock, or a store the lint refuses before a write), 3 a check that could not be read.
 
 ## Design of record
 
@@ -72,11 +78,13 @@ The repository follows the suite's layout: the plugin under `plugin/`, its code 
 - The marketplace does not list `spec` yet: `doctor` warns on the plugin row and names the install line.
 - `claude` prints a list that cannot be read: that row is unknown and `doctor` exits 3.
 - `lint` on a file that is missing or not UTF-8 exits 2 with one line on stderr.
+- `accept` or `reject` in a linked worktree, or on a branch other than the one `SPEC.md` names, exits 2 and writes nothing; `propose` writes a draft there.
+- A hand edit of a frozen spec record, of `spec/log.jsonl` or of `SPEC.md` is named by `render --check`, and every write is refused until it is undone.
 - `intake` of a file that is not `requirements/<key>.md` of the records holder exits 2 and names the path it expected.
 
 ## Status
 
-Status: version 0.3. The format, its page, its lint, the intake and `status --check`; each requirement's coverage comes next.
+Status: version 0.4. The format, its page, its lint, the intake, `status --check` and the spec store with its five verbs; `adopt`, and the tests that prove each statement, come next.
 
 ## Layout
 
@@ -84,7 +92,7 @@ Status: version 0.3. The format, its page, its lint, the intake and `status --ch
 plugin/                 the plugin: .claude-plugin/plugin.json, commands/, bin/, lib/
 plugin/lib/spec/        the command's code
 plugin/lib/reqlint.py   the lint, one file, and reqlint.sha256 its sum
-docs/                   the format's page, the intake's sections and the example files
+docs/                   the format's page, the spec store's page and the example files
 scripts/                the shared scripts and scripts/stamp
 tests/                  the test suite
 CLAUDE.md               the ledger's rendered block

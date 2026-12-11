@@ -15,3 +15,4 @@ decisions/proposed/*: sibling  # draft ADRs
 Makefile: sibling  # the ledger target runs the ledger tool's render --check
 scripts/doclint: renamed  # not vendored in r1, byte-identical across the repos
 .hygiene-allow: sibling  # this file names the ledger tool's paths
+plugin/lib/spec/store.py: sibling  # the ledger folder's name, one constant, for the first propose's refusal until adopt
