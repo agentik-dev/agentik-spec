@@ -543,7 +543,7 @@ def write_whole(path, data, shown):
 def run_states(argv, stdin):
     """(exit, stdout text) of the states' form; raises Refusal for exit 2. Only `--write`
     writes, and only after every key's refusals are passed."""
-    from . import allocation, intake, proposals, states
+    from . import allocation, proposals, states
     key, files, as_json, write, repo = parse_states(argv)
     start = start_of(repo)
     holder = holder_of(start)
@@ -563,8 +563,7 @@ def run_states(argv, stdin):
     # so that a log its reader refuses is exit 2 with a key given or none
     for k in keys + [k for k in allocation.keys_of(holder) if k not in keys]:
         place = allocation.place_of(None, k, holder)
-        history = intake.read_log(place.intake, k)
-        lines = allocation.read_log(place.log, k)
+        history, lines = allocation.read_key(place, k)
         if k not in keys:
             continue
         known = proposals.proposals_at(place, k)

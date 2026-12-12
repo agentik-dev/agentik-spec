@@ -201,18 +201,58 @@ def read_lines(data, key=None):
 def read_log(path, key):
     """The allocation log's lines; an absent log is an empty one. A log that cannot be read is
     a Refusal that names the path and the line."""
+    return _parsed(path, _taken(path), key)
+
+
+def _taken(path):
+    """The log's bytes, None where it is absent, or the OSError its read raised."""
     if not os.path.lexists(path):
-        return []
+        return None
     try:
         with open(path, "rb") as fh:
-            data = fh.read()
+            return fh.read()
     except OSError as exc:
+        return exc
+
+
+def _parsed(path, data, key):
+    if data is None:
+        return []
+    if isinstance(data, OSError):
         raise Refusal("%s: cannot read the allocation log (%s)" % (
-            reqlint.shown(path, None), exc.strerror or exc.__class__.__name__), "bad_log")
+            reqlint.shown(path, None), data.strerror or data.__class__.__name__), "bad_log")
     try:
         return read_lines(data, key)
     except Refusal as exc:
         raise Refusal("%s: %s" % (reqlint.shown(path, None), exc.message), exc.code)
+
+
+def read_key(place, key, writing=False):
+    """(history, lines): a key's intake log and its allocation log, as every reader of the two
+    and the writer read them. The allocation log is read first and the intake log after it:
+    the intake log only grows, so a line a writer appends between the two reads is at or below
+    the intake log's last revision. Its bytes are parsed after the intake log is read, so a key
+    whose two logs are both refused names the intake log's fault. A line above the intake log's
+    last revision, which the writer never writes, is a Refusal (`bad_log`): it would stand as
+    the line in force for its id's later changes."""
+    data = _taken(place.log)
+    history = intake.read_log(place.intake, key)
+    lines = _parsed(place.log, data, key)
+    revision = history[-1]["revision"] if history else None
+    above = next((n for n, line in enumerate(lines, 1)
+                  if revision is None or line["revision"] > revision), None)
+    if above is None:
+        return history, lines
+    if writing and revision is not None:
+        # a line at the intake's revision would fall below the log's last line
+        raise Refusal("%s: the allocation log's last line is at revision %d, above the intake "
+                      "log's last revision, %d; nothing written"
+                      % (key, lines[-1]["revision"], revision), "bad_log")
+    why = ("above the intake log's last revision, %d" % revision if revision is not None
+           else "and the intake log holds no revision")
+    raise Refusal("%s: line %d of the allocation log is at revision %d, %s%s"
+                  % (key, above, lines[above - 1]["revision"], why,
+                     "; nothing written" if writing else ""), "bad_log")
 
 
 # ---- the place ---------------------------------------------------------------------------
@@ -416,14 +456,8 @@ def run_write(argv, env):
     key, ids, target, dry, as_json = parse_write(argv)
     date = today(env)
     place = place_of(os.getcwd(), key)
-    history = intake.read_log(place.intake, key)
-    lines = read_log(place.log, key)
+    history, lines = read_key(place, key, writing=True)
     revision = history[-1]["revision"] if history else None
-    if revision is not None and lines and lines[-1]["revision"] > revision:
-        # a line at the intake's revision would fall below the log's last line
-        raise Refusal("%s: the allocation log's last line is at revision %d, above the intake "
-                      "log's last revision, %d; nothing written"
-                      % (key, lines[-1]["revision"], revision), "bad_log")
     gone = removed_at(history)
     refused = [(id_, refusal_of(id_, history, gone)) for id_ in ids]
     if "proposal" in target:
@@ -749,8 +783,7 @@ def run_check(argv, env, stdin):
     # read from the lines in force of every key of the holder, the checked ones first
     for k in keys + [k for k in keys_of(holder) if k not in keys]:
         place = place_of(None, k, holder)
-        history = intake.read_log(place.intake, k)
-        lines = read_log(place.log, k)
+        history, lines = read_key(place, k)
         known = proposals.proposals_at(place, k) if k in keys else None
         items = due_of(history, lines, known)
         for item in items:
