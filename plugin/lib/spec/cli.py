@@ -239,6 +239,11 @@ DETAIL = {
         "the batch and its draft stays. --preview adds one left in a draft: line for",
         "each line cut. A value that is no N.K is exit 2; one that names no statement a",
         "draft of the batch adds is exit 1.",
+        "After the write, where the records holder has a key with an intake log, one",
+        "stderr line gives the allocation's check over the store as the batch leaves it:",
+        "accept: allocation: suspect by this batch: <key> <id>..., or no id made",
+        "suspect, then <n> owed; a log its reader refuses gives not checked: <words>.",
+        "The line refuses nothing; --preview prints it too.",
     ),
     "reject": (
         "usage: agentik spec reject N --reason R [--repo DIR]",

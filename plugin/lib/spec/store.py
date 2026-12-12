@@ -643,16 +643,83 @@ def repo_name(store):
     return os.path.basename(repo.rstrip(os.sep)) or repo
 
 
-def allocation_line(store, err):
-    """One stderr line where the records holder has a `requirements/` folder."""
+CHECK_LINE = "accept: allocation: %s; agentik spec allocation --check\n"
+# the most ids the line names; the rest are counted
+SUSPECT_SHOWN = 20
+
+
+def allocation_check(store, batch, err, state=None):
+    """The one stderr line of the allocation after `accept`'s writes, for the store as the
+    batch leaves it (`state`, the state `--preview` computes, else the store as written),
+    where the records holder has a key with an intake log; else none. It refuses nothing: a
+    reader that refuses, or any fault of the check, is the `not checked` line."""
+    try:
+        said = allocation_said(store, batch, state)
+    except Exception as exc:  # the check never changes accept's exit
+        words = getattr(exc, "message", None) or str(exc) or exc.__class__.__name__
+        said = "not checked: %s" % reqlint.shown(words, None)
+    if said is not None:
+        check_line_out(err, CHECK_LINE % said)
+
+
+def check_line_out(err, text):
+    """`text` written to `err` by `reqlint.write`, as every other line of `accept` is written,
+    or dropped in silence where that write raises, `err` closed, absent, a pipe with no reader
+    or a stream that refuses, so that the line's write never changes `accept`'s exit; an
+    interrupt or an exit passes."""
+    try:
+        reqlint.write(err, text)
+    except Exception:  # the line's write never changes accept's exit
+        pass
+
+
+def allocation_said(store, batch, state=None):
+    """The words of the allocation line, or None where the holder has no key with an intake
+    log: the ids the batch makes `suspect`, by key in name order and in file order, and the
+    count of the ids `owed` of every key. A reader's refusal is raised."""
     import agentik_records
+    from . import allocation, intake, proposals, states
     try:
         holder = agentik_records.resolve(store.top).get("holder")
     except agentik_records.NoRepo:
-        holder = None
-    if holder and os.path.isdir(os.path.join(holder, "requirements")):
-        reqlint.write(err, "accept: the allocation check is not built in this version; the "
-                      "batch is accepted without it\n")
+        return None
+    folder = os.path.join(holder, "requirements") if holder else None
+    if folder is None or not os.path.isdir(folder):
+        return None
+    try:
+        os.listdir(folder)
+    except OSError as exc:
+        raise intake.Refusal("%s: cannot list the requirements folder (%s)" % (
+            reqlint.shown(folder, None), exc.strerror or exc.__class__.__name__))
+    keys = allocation.keys_of(holder)
+    if not keys:
+        return None
+    answer = statements_answer(store, True, state=state)
+    repo, live, removed = allocation._list_of("the store", json.dumps(answer).encode("utf-8"))
+    lists = {repo: (live, removed)}
+    taken = set("%s/%s" % (repo, old) for _number, _draft, _text, parsed in batch.items
+                for old in parsed.removes)
+    named, owed = [], 0
+    for key in keys:
+        place = allocation.place_of(None, key, holder)
+        history = intake.read_log(place.intake, key)
+        lines = allocation.read_log(place.log, key)
+        known = proposals.proposals_at(place, key)
+        one = states.states_of(history, lines, known, lists)
+        owed += one.counts["owed"]
+        ids = [s.id for s in one.ids if s.state == "suspect"
+               and any(not x.in_force and x.value in taken for x in s.statements)]
+        if ids:
+            named.append((key, ids))
+    if not named:
+        return "no id made suspect; %d owed" % owed
+    shown, left = [], SUSPECT_SHOWN
+    for key, ids in named:
+        if left > 0:
+            shown.append(" ".join([key] + ids[:left]))
+        left -= len(ids)
+    more = " and %d more" % -left if left < 0 else ""
+    return "suspect by this batch: %s%s; %d owed" % (", ".join(shown), more, owed)
 
 
 # propose
@@ -1140,6 +1207,7 @@ def cmd_accept(store, opts, out, err):
             raise Refusal("accept: %s Nothing written." % " ".join(batch.refusals),
                           "refused", exit=1)
         reqlint.write(out, batch_text(store, batch, codes, cut.listed) + cut.say())
+        allocation_check(store, batch, err, batch.after)
         return 0
     source = one_line(opts["source"], "accept", "--source")
     main_tree_only(store, "accept")
@@ -1151,7 +1219,6 @@ def cmd_accept(store, opts, out, err):
             raise Refusal("accept: %s Nothing written." % " ".join(batch.refusals),
                           "refused", exit=1)
         drafts = cut.drafts(store, batch, rules, date)
-        allocation_line(store, err)
         commit_texts(accepted_texts(store, batch, source, date)
                      + [(path, text) for path, text, _said in drafts])
         for _number, draft, _text, _parsed in batch.items:
@@ -1160,6 +1227,7 @@ def cmd_accept(store, opts, out, err):
         line + "\n" for _path, _text, said in drafts for line in said) + cut.say())
     reqlint.write(err, "".join(warnings_of(batch, codes)))
     list_gates(store, "accept", out, err)
+    allocation_check(store, batch, err)
     return 0
 
 
@@ -1261,13 +1329,13 @@ def cmd_render(store, opts, out, err):
 # statements
 
 
-def statements_answer(store, every, proof=None, err=None, cwd=None):
+def statements_answer(store, every, proof=None, err=None, cwd=None, state=None):
     """The `agentik.spec.statements/1` object of the store; empty lists where none. With
     `proof`, a list of result files, each statement gains `proof` (its word as `trace`
     prints it given those files, whether its record expects a proof, and its citing tests)
     and the object `results`, the count of files read; `trace`'s notes and problems go to
     `err`. A path a refusal of that read names is shown from `cwd` (the working folder where
-    None)."""
+    None). `state` stands in for the store's fold: the state a batch would leave."""
     repo = repo_name(store)
     answer = {"schema": SCHEMA, "ok": True, "tool": "spec", "repo": repo, "statements": []}
     if every:
@@ -1279,7 +1347,7 @@ def statements_answer(store, every, proof=None, err=None, cwd=None):
                 _traced(cucumber.read, given)
             answer["results"] = len(proof)
         return answer
-    state = state_of(store, "statements")
+    state = state_of(store, "statements") if state is None else state
     proved = None
     if proof is not None:
         proved = _proof_view(store, proof, err, cwd)
