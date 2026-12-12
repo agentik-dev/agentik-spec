@@ -41,6 +41,13 @@ LINT = ("`agentik spec trace --lint` checks each tag in the forms above, under t
         "over in silence, so the lint's silence does not show that a citation is read: after you "
         "write a tag, run `agentik spec trace` and see the test's `path:line` under the "
         "statement it cites.")
+TRACE = ("each removed statement but a reworded or unbuilt one, as `replaced` or `retired by "
+         "spec record N`, with its reversing tests;",
+         "each stale test, one that cites a statement since replaced or retired: where your task "
+         "covers the statement that replaced it, make the test prove that statement and cite it, "
+         "and otherwise name the test to your coordinator and change nothing.",
+         "A citation of a reworded statement stands for the statement in force at the end of its "
+         "rewordings, not for the next one alone.")
 READS = {"log", "trace", "status", "statements", "render"}
 WRITES = ("intake", "allocation", "raise", "propose", "accept", "reject", "adopt", "milestone",
           "install-cli")
@@ -131,6 +138,13 @@ class TheText(unittest.TestCase):
     def test_the_lint_bullet_says_what_the_lint_passes_over_and_what_to_run_after(self):
         self.assertIn(LINT, bullets(read(SKILL), PROVEN))
 
+    def test_the_trace_bullet_says_what_it_prints_and_what_a_stale_test_gets(self):
+        found = [b for b in bullets(read(SKILL), PROVEN) if b.startswith("`agentik spec trace` ")]
+        self.assertEqual(len(found), 1, found)
+        for sentence in TRACE:
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, found[0])
+
     def test_each_page_and_heading_the_skill_names_is_there(self):
         text = flat()
         cited = CITED.findall(text)
@@ -219,6 +233,14 @@ TYPO = """Feature: Typo
   Scenario: A log
     When a dump is made
     Then it is logged
+"""
+# A citation of 1.1, which 2.1 rewords and 3.1 rewords again.
+FIRST = """Feature: First wording
+
+  @spec-1.1
+  Scenario: A dump over the admin socket
+    When an administrator requests a dump
+    Then the reply holds the dump
 """
 REPORT = [{"uri": "features/diag.feature", "name": "Diagnostics", "keyword": "Feature",
            "elements": [{"type": "scenario", "line": 4, "name": "A dump over the admin socket",
@@ -329,6 +351,24 @@ class TheCommandsRun(unittest.TestCase):
         out = p.stdout.decode("utf-8").split("\n")
         self.assertIn("2.1   cited   features/typo.feature:4", out)
         self.assertIn("2.2   uncited", out)
+
+    def test_a_citation_of_a_statement_reworded_twice_stands_for_the_one_in_force(self):
+        self.store()
+        self.ok("propose", "--title", "Alone", "--area", "Transport", "--statement",
+                "`spoold` MUST answer `Diag.Dump` on `admin.sock` only. (rewords 2.1)")
+        self.git("add", "spec", "SPEC.md")
+        self.git("commit", "-qm", "four")
+        self.ok("accept", "3", "--source", "the owner")
+        os.remove(os.path.join(self.repo, "features", "diag.feature"))
+        self.write("features/first.feature", FIRST)
+        p = self.run_cli(["trace"])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = p.stdout.decode("utf-8").split("\n")
+        self.assertIn("3.1   cited   features/first.feature:4", out)
+        self.assertIn("1.2   retired by spec record 2; no reversing test", out)
+        for removed in ("1.1", "2.1"):
+            with self.subTest(reworded=removed):
+                self.assertEqual([ln for ln in out if removed in ln], [])
 
 
 class TheSurface(unittest.TestCase):
