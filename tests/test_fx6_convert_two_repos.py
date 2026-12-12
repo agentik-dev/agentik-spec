@@ -9,6 +9,10 @@ The defect as the tool has it: with no list of the other repo, `allocation --che
 statement `unread` and `status <key> --write` refuses. The skill followed to the letter: each
 command run is a form the skill gives, held by its fixed words, with `DIR`, `FILE` and the
 other placeholders filled in; the session works in `app-a`. A text is split on `\\n` alone.
+
+After a record of `app-a` rewords `app-a/1.1`, a line to the successor alone drops `app-b/1.1`
+from the id while the check stays at exit 0; step 6 as the skill words it reads the id's line in
+force and writes it again whole, and keeps it.
 """
 
 import json
@@ -89,6 +93,16 @@ WORDS = (
 )
 
 ROW = "| R1.1 | specified | app-a/1.1 (uncited), app-b/1.1 (uncited) |"
+
+# Step 6 on an id a rewording made suspect: its line in force is read, and written again whole.
+READ_LINE = "agentik spec status <key> --json"
+SUCCESSOR = (
+    "For each id named, in every key named, read its line in force, `line` in `" + READ_LINE +
+    "`, and write it again whole, as a line replaces the one before: the successor, whose "
+    "`(rewords A.B)` names the old statement, in its place, and each other statement and choice, "
+    "one `--to` or `--choice` each: `" + ALLOCATE + "`.")
+REWORDED = ("`app-a` MUST send the count within one second of the button being pressed. "
+            "(rewords 1.1)")
 
 
 def flat(text):
@@ -305,6 +319,98 @@ class TheSkillFollowed(Area):
                              name)
 
 
+class Reworded(Area):
+    """The conversion, both accepts, then a record of `app-a` that rewords `app-a/1.1`."""
+
+    def reword(self):
+        given = self.convert()
+        for form, values, name in (
+                (ACCEPT, {"N": "1", "<on whose word, from which record>": "a build session"},
+                 "app-a"),
+                (ACCEPT_OTHER, {"N": "1", "<...>": "a build session",
+                                "DIR": self.repos["app-b"]}, "app-b")):
+            code, _out, err = self.tool(form, values)
+            self.assertEqual(code, 0, err)
+            self.make_list(name)
+        code, out, err = self.tool(PROPOSE, {"<title>": "Count sent at once", "<area>": "Count",
+                                             "<sentence>": REWORDED})
+        self.assertEqual(code, 0, err)
+        number = re.search(r"draft spec record (\d+);", out).group(1)
+        code, _out, err = self.tool(ACCEPT, {"N": number, "<on whose word, from which record>":
+                                             "a build session"})
+        self.assertEqual(code, 0, err)
+        self.assertIn("accept: allocation: suspect by this batch: area R1.1; 0 owed; "
+                      "agentik spec allocation --check\n", err)
+        self.make_list("app-a")
+        return given, "app-a/%s.1" % number
+
+    def row(self):
+        with open(self.status_file(), encoding="utf-8") as fh:
+            rows = [ln for ln in fh.read().split("\n") if ln.startswith("| R1.1 |")]
+        self.assertEqual(len(rows), 1, rows)
+        return rows[0]
+
+
+class TheSuccessorAlone(Reworded):
+    def test_a_line_to_the_successor_alone_loses_the_other_repos_statement_at_exit_0(self):
+        given, successor = self.reword()
+        code, _out, err = self.tool(ALLOCATE, {"<key>": "area", "<id>": "R1.1",
+                                               "<repo>/<N.K>": successor})
+        self.assertEqual(code, 0, err)
+        code, out, err = self.tool(CHECK, {}, given)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("unallocated: app-b/1: app-b/1.1\n", out)
+        code, _out, err = self.tool(WRITE, {"<key>": "area"}, given)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.row(), "| R1.1 | specified | app-a/2.1 (uncited) |")
+
+
+class TheSuccessorFollowed(Reworded):
+    def test_step_6_read_and_written_again_keeps_the_other_repos_statement(self):
+        self.assertIn(SUCCESSOR, flat(read_skill()))
+        given, successor = self.reword()
+        code, out, err = self.tool(READ_LINE, {"<key>": "area"}, given)
+        self.assertEqual(code, 0, err)
+        line = [i for i in json.loads(out)["keys"][0]["ids"] if i["id"] == "R1.1"][0]["line"]
+        self.assertIn("app-a/1.1", line["statements"])
+        statements = [successor if s == "app-a/1.1" else s for s in line["statements"]]
+        extra = []
+        for s in statements[1:]:
+            extra += ["--to", s]
+        for c in line.get("choices", []):
+            extra += ["--choice", c]
+        code, _out, err = self.tool(ALLOCATE, {"<key>": "area", "<id>": "R1.1",
+                                               "<repo>/<N.K>": statements[0]}, extra)
+        self.assertEqual(code, 0, err)
+        code, out, err = self.tool(CHECK, {}, given)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(out, "allocation: area revision 1: 1 allocated, 0 by choices alone, "
+                              "0 deferred, 0 to a proposal, 0 held, 0 owed\n")
+        code, _out, err = self.tool(WRITE, {"<key>": "area"}, given)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.row(),
+                         "| R1.1 | specified | app-a/2.1 (uncited), app-b/1.1 (uncited) |")
+
+
+def unheld_successor(text):
+    """The clause of step 6 and the form that reads the line, each that `text` does not hold."""
+    text = flat(text)
+    return ([w for w in (SUCCESSOR,) if w not in text]
+            + [f for f in (READ_LINE, ALLOCATE) if "`" + f + "`" not in text])
+
+
+class TheSuccessorWords(unittest.TestCase):
+    def test_the_skill_holds_the_clause_and_the_form_that_reads_the_line(self):
+        self.assertEqual(unheld_successor(read_skill()), [])
+
+    def test_the_clause_or_the_form_that_reads_the_line_taken_out_fails_the_check(self):
+        text = flat(read_skill())
+        for taken in (SUCCESSOR, "`" + READ_LINE + "`"):
+            with self.subTest(taken=taken[:40]):
+                self.assertEqual(text.count(taken), 1)
+                self.assertNotEqual(unheld_successor(text.replace(taken, "")), [])
+
+
 class TheWords(unittest.TestCase):
     def test_the_skill_holds_each_form_and_each_sentence_on_the_lists(self):
         self.assertEqual(unheld(read_skill()), [])
@@ -347,6 +453,19 @@ class ThePage(unittest.TestCase):
                       "each `accept` in it", "a list without it reads `not read`",
                       "to a folder outside every checkout so that none gains an untracked file"):
             with self.subTest(words=words):
+                self.assertIn(words, text)
+
+    def test_the_page_says_a_suspect_ids_line_is_written_again_whole(self):
+        with open(os.path.join(ROOT, "docs", "spec-convert.md"), encoding="utf-8") as fh:
+            text = flat(fh.read())
+        for words in (
+                "each gets its line in force, `line` of `" + READ_LINE + "`, written again "
+                "whole, as a line replaces the one before: the successor in the old statement's "
+                "place, and each other statement and choice the line names.",
+                "`accept` names them, and each gets its line written again whole, the successor "
+                "in the old statement's place and each other statement and choice kept, since a "
+                "line replaces the one before."):
+            with self.subTest(words=words[:40]):
                 self.assertIn(words, text)
 
 
