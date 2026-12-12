@@ -40,7 +40,7 @@ A `.feature` test cites a statement by a tag on its feature, rule, scenario or e
 
 - `@spec-N.K` for one statement, and `@spec-N` for every statement that spec record N added;
 - `@reverses-spec-N.K` and `@reverses-spec-N` for a test that proves a removed statement no longer holds;
-- `@milestone-M` puts the test in milestone M, `@pending` says its result is not read, and `@manual` says a person checks it.
+- `@milestone-M` puts the test in milestone M, one the log has opened, else the lint names the tag: `agentik spec log` prints the log's events, each milestone it opened among them, and where none is the one for your test, ask your coordinator for M; `@pending` says its result is not read, and `@manual` says a person checks it.
 
 Those are all the tags. Each name is a key of `SPEC.md`'s front matter (`tag-adr`,
 `tag-reverses`, `tag-milestone`, `tag-pending` and `tag-manual`) that a repo may set to rename

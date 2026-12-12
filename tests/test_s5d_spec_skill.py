@@ -48,6 +48,9 @@ TRACE = ("each removed statement but a reworded or unbuilt one, as `replaced` or
          "and otherwise name the test to your coordinator and change nothing.",
          "A citation of a reworded statement stands for the statement in force at the end of its "
          "rewordings, not for the next one alone.")
+MILESTONE = ("`@milestone-M` puts the test in milestone M, one the log has opened, else the lint "
+             "names the tag: `agentik spec log` prints the log's events, each milestone it opened "
+             "among them, and where none is the one for your test, ask your coordinator for M;")
 READS = {"log", "trace", "status", "statements", "render"}
 WRITES = ("intake", "allocation", "raise", "propose", "accept", "reject", "adopt", "milestone",
           "install-cli")
@@ -144,6 +147,13 @@ class TheText(unittest.TestCase):
         for sentence in TRACE:
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, found[0])
+
+    def test_a_milestone_tag_names_one_the_log_opened_and_the_skill_never_opens_one(self):
+        found = [b for b in bullets(read(SKILL), "How a test cites a statement")
+                 if b.startswith("`@milestone-M` ")]
+        self.assertEqual(len(found), 1, found)
+        self.assertTrue(found[0].startswith(MILESTONE), found[0])
+        self.assertNotIn("milestone open", flat())
 
     def test_each_page_and_heading_the_skill_names_is_there(self):
         text = flat()
@@ -242,6 +252,15 @@ FIRST = """Feature: First wording
     When an administrator requests a dump
     Then the reply holds the dump
 """
+# A test of milestone %d, which the fixture's log opens for 1 alone.
+MILESTONED = """@milestone-%d
+Feature: Diagnostics
+
+  @spec-2.1
+  Scenario: A dump over the admin socket
+    When an administrator requests a dump
+    Then the reply holds the dump
+"""
 REPORT = [{"uri": "features/diag.feature", "name": "Diagnostics", "keyword": "Feature",
            "elements": [{"type": "scenario", "line": 4, "name": "A dump over the admin socket",
                          "keyword": "Scenario",
@@ -251,6 +270,8 @@ REPORT = [{"uri": "features/diag.feature", "name": "Diagnostics", "keyword": "Fe
 EXPECTED = {
     "agentik spec statements --json": (0, ['"id": "2.1"', '"area": "Transport"', '"record": 2']),
     "agentik spec statements --json --all": (0, ['"removed": [', '"kind": "rewords"']),
+    "agentik spec log": (0, ["accept spec record 2 Bounded: adds 2.1, 2.2; removes 1.1, 1.2",
+                             "milestone-open 1 Diagnostics"]),
     "agentik spec log --area Transport": (0, ["accept spec record 1 Dumps: adds 1.1, 1.2",
                                               "accept spec record 2 Bounded: adds 2.1, 2.2; "
                                               "removes 1.1, 1.2"]),
@@ -319,6 +340,7 @@ class TheCommandsRun(unittest.TestCase):
         self.git("add", "spec", "SPEC.md", "features", "report.json")
         self.git("commit", "-qm", "two")
         self.ok("accept", "2", "--source", "the owner")
+        self.ok("milestone", "open", "1", "--title", "Diagnostics")
         self.git("add", "spec", "SPEC.md", ".claude")
         self.git("commit", "-qm", "three")
 
@@ -369,6 +391,18 @@ class TheCommandsRun(unittest.TestCase):
         for removed in ("1.1", "2.1"):
             with self.subTest(reworded=removed):
                 self.assertEqual([ln for ln in out if removed in ln], [])
+
+    def test_the_lint_refuses_a_milestone_the_log_has_not_opened(self):
+        self.store()
+        os.remove(os.path.join(self.repo, "features", "diag.feature"))
+        for milestone, code in ((1, 0), (2, 1)):
+            with self.subTest(milestone=milestone):
+                self.write("features/m.feature", MILESTONED % milestone)
+                p = self.run_cli(["trace", "--lint"])
+                self.assertEqual(p.returncode, code, (p.stdout, p.stderr))
+                lines = [] if code == 0 else [
+                    "features/m.feature:5: @milestone-2 names no milestone the log opens"]
+                self.assertEqual(p.stdout.decode("utf-8").split("\n")[:-1], lines)
 
 
 class TheSurface(unittest.TestCase):
