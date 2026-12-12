@@ -23,18 +23,37 @@ holds it.
    waits, `agentik spec status <key>` gives each id's state, and the ids `owed` are the ones to
    convert. An id that an open question holds (`held`) is passed over and listed in the report;
    the rest of the delta is converted.
-2. **Decide each id**, in file order, as one of the four outcomes below.
+2. **Decide each id**, in file order, as one of the four outcomes below, from its sentence and
+   its group's `Priority:` line in the frozen copy `requirements/<key>/<n>.md`, where `<n>` is the
+   revision that `status <key>` names in its heading. An id that is unclear is sent back with
+   `raise` whatever its group's priority; a deferral is for an id whose sentence is clear. A
+   `could` id is scheduled where the session's own task names it, or its group, as one to build
+   now; where the task names none, it is deferred. Where no id is owed, the session goes to step 5
+   and then to step 7, and runs neither `propose` nor `accept`.
 3. **Draft the new statements**: one spec record by area, with `agentik spec propose --title T
    --area A --statement S`, each statement's keyword by the table under
-   [Priority to keyword](#priority-to-keyword). A statement that takes the place of one in force
-   ends `(rewords A.B)` or `(replaces A.B)`. Then the line of each id the draft serves:
-   `agentik spec allocation <key> <id>... --to <repo>/<N.K>`, named by the draft's own ids.
+   [Priority to keyword](#priority-to-keyword). The area is one the statements in force already
+   use (`statements --json` gives each statement's `area`), or a new one for a new subject. A
+   statement that takes the place of one in force ends `(rewords A.B)` or `(replaces A.B)`.
+   `propose` prints the draft's number and ends `; its number is provisional until accept or
+   reject logs it`. Then the line of each id the draft serves:
+   `agentik spec allocation <key> <id>... --to <repo>/<N.K>`, named by the draft's own ids. These
+   lines read `suspect` in `status` until `accept`, and are written again where `accept` gives the
+   record another number.
 4. **A choice of mechanism**: a real one met on the way is drafted as an ADR with
-   `agentik decisions propose`, and the session stops there for the owner; a reversible one is
-   decided, and noted in the spec record's title or statements.
+   `agentik decisions propose`, and the session stops there for the owner, leaves the lines of
+   step 3 as they are and says so in its report; a reversible one is decided, and noted in the
+   spec record's title or statements.
 5. **Check**: `agentik spec allocation --check <key>`, and clear every finding but
-   `not in force: <repo>/<N.K>, not in <repo>'s list` for a statement of the draft.
-6. **Accept**: `agentik spec accept N --preview`, then `agentik spec accept N --source S`. Where
+   `not in force: <repo>/<N.K>, not in <repo>'s list` for a statement of the draft. The check
+   exits 1 while that finding stands; the exit is expected at this step alone.
+6. **Accept**: `agentik spec accept N --preview`, then `agentik spec accept N --source S`. The
+   session that coordinates the repository's build, or a maintainer, accepts, not the
+   repository's owner ([ADR 3](../decisions/0003-who-accepts-a-spec-record-and-where.md)); a
+   conversion session that is not that session stops after `accept --preview` and reports the
+   draft. `S` names on whose word and from which record of the work the statements come; it is
+   written into the record, so it names no product id, as
+   `--source "the kiosk's build session, from its task list for the receipts"`. Where
    the record took a statement in force out of force, `accept` names on stderr each id it made
    `suspect` ([The allocation's line](spec-store.md#the-allocations-line)), in every key of the
    records holder; each gets a line that names the successor. Where `accept --except` or
@@ -67,10 +86,10 @@ this table.
 |---|---|---|
 | an id of a `must` group | `MUST` or `MUST NOT` | `kettle-app` MUST print a receipt when an order is paid. |
 | an id of a `should` group | `SHOULD` or `SHOULD NOT` | `kettle-app` SHOULD show the number of each ready order on the screen. |
-| an id of a `could` group | deferred with its reason; where the coordinator schedules it, `SHOULD` or `SHOULD NOT` | `kettle-app` SHOULD add a stamp to the loyalty card of a paid order. |
+| an id of a `could` group | deferred with its reason; where the session's task schedules it, `SHOULD` or `SHOULD NOT` | `kettle-app` SHOULD add a stamp to the loyalty card of a paid order. |
 | conduct a requirement permits and the code need not have | `MAY`, beside another statement of the id, never its only one | `kettle-app` MAY print a second receipt when the customer asks. |
 | a statement that serves several ids | the keyword of the strongest priority among them | `kettle-app` MUST name the order's number on each receipt and screen. |
-| a statement in force weaker than a new id's priority | reworded by the conversion's record, `(rewords A.B)`, never edited: `MUST` | `kettle-app` MUST show the number of each ready order on the screen. (rewords 1.1) |
+| a statement in force weaker than a new id's priority | reworded by the conversion's record, `(rewords A.B)`, never edited: the keyword of the new id's priority, `MUST` for a `must` id | `kettle-app` MUST show the number of each ready order on the screen. (rewords 1.1) |
 | a statement in force stronger than a new id's priority | serves as it is | `kettle-app` MUST print a receipt when an order is paid. |
 | a group whose priority changes | its ids are in the delta as `group changed`, and the table is applied again | `Priority: should` raised to `Priority: must` |
 

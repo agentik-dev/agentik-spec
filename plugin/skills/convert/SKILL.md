@@ -35,15 +35,20 @@ key's proposals log; `1.1` is statement 1 of spec record 1, written `<repo>/1.1`
    `agentik spec status <key>`: its `## States` table gives each id's state. The ids `owed` are
    yours to convert. An id `held` (an open question `?n` holds it) is passed over: list it in your
    report. The states are in `docs/spec-status.md`, "The states, in order".
-2. **Decide each id owed**, in file order. Read its sentence and its group's `Priority:` line in
-   the frozen copy `requirements/<key>/<n>.md`, and the statements in force with
+2. **Decide each id owed**, in file order. Where no id is owed, go to step 5 and then to step 7,
+   and run neither `propose` nor `accept`. Read the id's sentence and its group's `Priority:` line
+   in the frozen copy `requirements/<key>/<n>.md`, where `<n>` is the revision that
+   `status <key>` names in its heading, and the statements in force with
    `agentik spec statements --json`. Then one of four:
    - Statements in force already do it, with a keyword no weaker than the id's priority:
      `agentik spec allocation <key> <id> --to <repo>/<N.K>`, one `--to` a statement.
    - New or reworded statements are needed: note them for step 3.
-   - It cannot or should not be built now, as an id of a `could` group that the coordinator did
-     not schedule: `agentik spec allocation <key> <id> --defer "<one-line reason>"`.
-   - It cannot be met, contradicts another id or a choice in force, or is unclear:
+   - It cannot or should not be built now, as an id of a `could` group not scheduled:
+     `agentik spec allocation <key> <id> --defer "<one-line reason>"`. An id is scheduled where
+     your own task names it, or its group, as one to build now; where the task names none, a
+     `could` id is deferred. A deferral is for an id whose sentence is clear.
+   - It cannot be met, contradicts another id or a choice in force, or is unclear, whatever its
+     group's priority:
      `agentik spec raise <key> --kind question --against <id> --from conversion --reason "<why>"`
      (`cannot-meet` where it cannot be built as worded, `diverged` where a choice in force does
      otherwise; `docs/spec-proposals.md`, "The five kinds"). It prints
@@ -52,7 +57,8 @@ key's proposals log; `1.1` is statement 1 of spec record 1, written `<repo>/1.1`
    Each write prints `allocation: <key> revision <n>: <id> appended to ...`. An exit 1 prints
    `allocation: <key>: <id>: <reason>` and writes nothing: read the reason, mend the call
    (`docs/spec-allocation.md`, "What the writer refuses").
-3. **Draft the new statements**, one spec record by area:
+3. **Draft the new statements**, one spec record by area, an area the statements in force already
+   use (`statements --json` gives each statement's `area`) or a new one for a new subject:
    `agentik spec propose --title "<title>" --area <area> --statement "<sentence>"`, one
    `--statement` each. Each sentence has one keyword, a code span naming what it is about, and no
    product id. The keyword comes from the table in `docs/spec-convert.md`, "Priority to keyword":
@@ -62,20 +68,29 @@ key's proposals log; `1.1` is statement 1 of spec record 1, written `<repo>/1.1`
    - A statement that serves several ids takes the strongest priority's keyword among them.
    - A statement in force weaker than the id's priority is reworded, never edited: end the new
      sentence with `(rewords A.B)`. One stronger serves as it is.
-   It prints `propose: wrote spec/proposed/NNNN-<slug>.md, draft spec record N`; an exit 1 names
-   each sentence refused and writes nothing: mend it and run again. Then write each id's line
-   with the draft's ids: `agentik spec allocation <key> <id> --to <repo>/<N.K>`.
+   It prints `propose: wrote spec/proposed/NNNN-<slug>.md, draft spec record N; its number is
+   provisional until accept or reject logs it`; an exit 1 names each sentence refused and writes
+   nothing: mend it and run again. Then write each id's line with the draft's ids:
+   `agentik spec allocation <key> <id> --to <repo>/<N.K>`. These lines read `suspect` in `status`
+   until `accept`; where `accept` gives the record another number, write them again with it.
 4. **A choice of mechanism.** A real one, costly to undo, met on the way is drafted as an ADR
-   with `agentik decisions propose` (its `--help` gives the form); then stop, and report the
-   draft for the owner. A reversible one you decide, and say in the record's statements.
+   with `agentik decisions propose` (its `--help` gives the form); then stop, leave the lines of
+   step 3 as they are, and say so in your report with the draft for the owner. A reversible one
+   you decide, and say in the record's statements.
 5. **Check.** Run `agentik spec allocation --check <key>`. Each finding is one line
    (`docs/spec-allocation.md`, "The check"); clear each one by step 2 or 3, but
    `allocation: <key>: <id>: not in force: <repo>/<N.K>, not in <repo>'s list` for a statement of
-   your draft, which accept clears. The last line counts the ids:
+   your draft, which accept clears. The check exits 1 while that finding stands; that exit is
+   expected at this step alone. The last line counts the ids:
    `allocation: <key> revision <n>: <a> allocated, ..., <o> owed`.
 6. **Accept.** Run `agentik spec accept N --preview`: it prints the batch and the diff of
-   `SPEC.md`, writes nothing, and ends on stderr with `accept: allocation: ...`. Read it, then run
-   `agentik spec accept N --source "<who accepted>"`. Its stderr line
+   `SPEC.md`, writes nothing, and ends on stderr with `accept: allocation: ...`. The session that
+   coordinates the repository's build, or a maintainer, accepts, never the repository's owner: a
+   conversion session that is not that session stops after `accept --preview` and reports the
+   draft. That session runs `agentik spec accept N --source "<on whose word, from which record>"`:
+   `--source` names on whose word and from which record of the work the statements come, and is
+   written into the record, so it names no product id, as
+   `--source "the kiosk's build session, from its task list for the receipts"`. Its stderr line
    (`docs/spec-store.md`, "The allocation's line") is one of:
    - `no id made suspect; <n> owed`: nothing more.
    - `suspect by this batch: <key> <id> ..., <key> <id>; <n> owed`: your record took a
