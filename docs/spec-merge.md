@@ -33,6 +33,13 @@ proposal recommends reading the sentence as it stands now first, since the propo
 against an older wording. A proposal with no proposed sentence recommends nothing: its answer is
 the person's.
 
+Each block the session puts to the person (the batch, a second batch that asks for the words a
+choice needs, the question of the group a new sentence goes in, the file's difference, the
+question on ready and the report) goes once through the suite's plain-language skill, for a
+reader on the product side. Where that skill is not installed, the session says so once and
+writes every block itself, in short plain sentences, in the person's own words for their
+product, with no id without its sentence.
+
 The session never answers for the person. A proposal the person leaves unanswered stays open,
 nothing is written for it, and it is in the next batch.
 

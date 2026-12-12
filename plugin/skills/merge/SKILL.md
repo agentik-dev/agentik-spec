@@ -38,11 +38,13 @@ here.
 
 ## How you ask
 
-Put every open proposal in one batch, never one at a time. Before you put the batch to the
-person, render it once through the `respeak` skill (`respeak:respeak` in a session's list of
-skills), with the reader named as the product side (its audience profile `product`). Where that
-skill is not installed, say so once and write the questions yourself: short plain sentences, the
-person's own words for their product, no id without its sentence.
+Put every open proposal in one batch, never one at a time. Before you put a block to the
+person (the batch, the second batch that asks for words, the question of the group, the file's
+difference, the question on ready and the report), render it once through the `respeak` skill
+(`respeak:respeak` in a session's list of skills), with the reader named as the product side (its
+audience profile `product`). Where that skill is not installed, say so once and write every block
+yourself: short plain sentences, the person's own words for their product, no id without its
+sentence.
 
 Ask through `AskUserQuestion`: one question a proposal, its choices as the options, the
 recommended one first and marked as recommended. It takes at most four questions a call: pass
@@ -101,7 +103,10 @@ that holds no answer, as one that ran out of time, is no answer: the proposal st
    for each proposal it closed, then `intake: <key> revision <n> taken in (last <m>): <copy>`. An
    exit 1 names what it refused: mend it with the person and run it again.
 8. **Tell the person** each proposal the intake closed; that each id a closed proposal names,
-   and each new sentence, is now owed, which `agentik spec status <key>` shows; that converting
-   them to behaviour statements is the execution side's work; that a proposal they left
-   unanswered stays open and comes in the next batch; and that the intake commits nothing, so
-   the live file, the frozen copy and the logs are theirs to commit.
+   and each new sentence, is now owed, which `agentik spec status <key>` shows: owed means the
+   builders of the product have still to say how the product meets it; that converting them to
+   behaviour statements is the execution side's work; that a proposal they left unanswered stays
+   open and comes in the next batch; and that the intake commits nothing, so the live file, the
+   frozen copy, this revision's file kept as it is now for the product's builders to read, and
+   the logs, the list of the revisions taken in and the list of the proposals with their answers,
+   are theirs to commit.

@@ -37,9 +37,16 @@ READY = "Where they say ready, set `status: ready`, run step 6's lint once more,
 RENDER = ("render it once through the `respeak` skill (`respeak:respeak` in a session's list of "
           "skills),")
 PROFILE = "with the reader named as the product side (its audience profile `product`)"
-NO_RENDER = ("Where that skill is not installed, say so once and write the questions yourself: "
+NO_RENDER = ("Where that skill is not installed, say so once and write every block yourself: "
              "short plain sentences, the person's own words for their product, no id without its "
              "sentence.")
+EVERY = ("Before you put a block to the person (the batch, the second batch that asks for words, "
+         "the question of the group, the file's difference, the question on ready and the "
+         "report), ")
+STEP_8 = ("owed means the builders of the product have still to say how the product meets it",
+          "the frozen copy, this revision's file kept as it is now for the product's builders to "
+          "read,", "the logs, the list of the revisions taken in and the list of the proposals "
+          "with their answers,")
 NO_ASK = ("Where the session has no `AskUserQuestion`, print the batch as a numbered list, as the "
           "page's worked example shows it, and stop for the answers.")
 NO_ANSWER = ("A result that holds no answer, as one that ran out of time, is no answer: the "
@@ -87,6 +94,21 @@ class TheText(unittest.TestCase):
                       "the options, the recommended one first and marked as recommended."):
             with self.subTest(words=words[:40]):
                 self.assertEqual(text.count(words), 1)
+
+    def test_every_block_put_to_the_person_is_rendered_and_the_report_says_its_words(self):
+        def rendered(text):
+            return text.count(EVERY + RENDER) == 1 and text.count(NO_RENDER) == 1
+
+        text = flat()
+        self.assertTrue(rendered(text))
+        self.assertFalse(rendered(text.replace(EVERY, "Before you put the batch to the person, ")))
+        for words in STEP_8:
+            with self.subTest(words=words[:40]):
+                self.assertEqual(text.count(words), 1)
+        page = flat(PAGE)
+        self.assertIn("Each block the session puts to the person (the batch, a second batch", page)
+        self.assertIn("the question on ready and the report) goes once through the suite's "
+                      "plain-language skill", page)
 
     def test_ready_comes_after_the_check_and_the_intake_after_ready(self):
         text = flat()
