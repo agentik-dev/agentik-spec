@@ -290,3 +290,10 @@ class TheCommandsRun(unittest.TestCase):
                                         env=self.env, capture_output=True,
                                         timeout=30).stdout, b"")
 
+
+class TheSurface(unittest.TestCase):
+    def test_the_readme_lists_the_skill(self):
+        rows = [ln for ln in read(os.path.join(ROOT, "README.md")).split("\n")
+                if ln.startswith("| the skill `spec` |")]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("SPEC.md", rows[0])
