@@ -663,24 +663,13 @@ def allocation_check(store, batch, err, state=None):
 
 
 def check_line_out(err, text):
-    """`text` written to `err` as `reqlint.write` writes it, or dropped in silence where `err`
-    is closed, absent or a pipe with no reader, so that the line's write never changes
-    `accept`'s exit. A stream on a buffered file gets the bytes through its raw file, so that
-    no byte of a write that fails waits in the buffer to fail again at the interpreter's exit
-    flush, which would end the run with exit 120."""
+    """`text` written to `err` by `reqlint.write`, as every other line of `accept` is written,
+    or dropped in silence where that write raises, `err` closed, absent, a pipe with no reader
+    or a stream that refuses, so that the line's write never changes `accept`'s exit; an
+    interrupt or an exit passes."""
     try:
-        raw = getattr(getattr(err, "buffer", None), "raw", None)
-        if raw is None:
-            reqlint.write(err, text)
-            return
-        err.flush()
-        data = memoryview(text.encode("utf-8", "backslashreplace"))
-        while data:
-            done = raw.write(data)
-            if not done:
-                return
-            data = data[done:]
-    except (OSError, ValueError, AttributeError):
+        reqlint.write(err, text)
+    except Exception:  # the line's write never changes accept's exit
         pass
 
 
