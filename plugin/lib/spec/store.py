@@ -1196,6 +1196,7 @@ def cmd_accept(store, opts, out, err):
             raise Refusal("accept: %s Nothing written." % " ".join(batch.refusals),
                           "refused", exit=1)
         reqlint.write(out, batch_text(store, batch, codes, cut.listed) + cut.say())
+        allocation_check(store, batch, err, batch.after)
         return 0
     source = one_line(opts["source"], "accept", "--source")
     main_tree_only(store, "accept")
