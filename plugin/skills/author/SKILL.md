@@ -27,10 +27,10 @@ its sentence beside it.
 ## How you ask
 
 Ask a few questions at a time. Before you put a block of questions or findings to the person,
-render it once through the suite's plain-language skill, the one whose description says it renders
-text as a human-facing narrative, with the reader named as the product side (its audience profile
-`product`). Where that skill is not installed, say so once and write the questions yourself:
-short sentences, the person's own words for their product, no id without its sentence.
+render it once through the `respeak` skill (`respeak:respeak` in a session's list of skills),
+with the reader named as the product side (its audience profile `product`). Where that skill is
+not installed, say so once and write the questions yourself: short sentences, the person's own
+words for their product, no id without its sentence.
 
 Ask through `AskUserQuestion`, each question with a recommended answer where you have one. Where
 the session has no `AskUserQuestion`, print the questions as a numbered list and stop for the

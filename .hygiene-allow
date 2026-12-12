@@ -32,3 +32,5 @@ docs/spec-convert.md: sibling  # the conversion's page names the ledger tool's v
 plugin/skills/convert/SKILL.md: sibling  # the convert skill's allowed tools and its fourth step name the ledger tool's command
 tests/test_s5a_convert_page.py: sibling  # the test holds the ledger tool's command in the page against the page's text
 tests/test_s5a_convert_skill.py: sibling  # the test holds the skill's allowed tools, the ledger tool's command among them
+plugin/skills/author/SKILL.md: sibling  # the author skill names the plain-language skill it renders its questions through
+tests/test_s5b_author_skill.py: sibling  # the test holds the sentence of the skill that names the plain-language skill

@@ -31,6 +31,8 @@ NO_RENDER = ("Where that skill is not installed, say so once and write the quest
 NO_ASK = ("Where the session has no `AskUserQuestion`, print the questions as a numbered list and "
           "stop for the answers.")
 PROFILE = "with the reader named as the product side (its audience profile `product`)"
+RENDER = ("render it once through the `respeak` skill (`respeak:respeak` in a session's list of "
+          "skills),")
 KINDS = ("the same trigger with responses that cannot both hold", "two limits on one quantity "
          "that disagree", "a sentence a non-goal rules out", "a sentence stated twice in two "
          "groups", "a sentence that depends on an open question", "a response with no trigger a "
@@ -68,7 +70,7 @@ class TheText(unittest.TestCase):
 
     def test_the_skill_says_what_it_does_with_no_render_and_with_no_ask(self):
         text = flat(SKILL)
-        for words in (NO_RENDER, NO_ASK, PROFILE,
+        for words in (NO_RENDER, NO_ASK, PROFILE, RENDER,
                       "Ask through `AskUserQuestion`, each question with a recommended answer "
                       "where you have one."):
             with self.subTest(words=words[:40]):
