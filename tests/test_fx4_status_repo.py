@@ -11,6 +11,8 @@ configuration switched off.
 
 import json
 import os
+import subprocess
+import sys
 
 from spec import record, speclog, store
 from tests import states_fixture
@@ -19,6 +21,7 @@ from tests.test_s2_intake import desk, file_of
 from tests.test_s4d_status_json import KEY, Status, with_lists
 
 CHECK = (["--check"], ["--check", "--json"])
+LIB = os.path.join(states_fixture.ROOT, "plugin", "lib")
 
 
 def forms(key, lists):
@@ -222,3 +225,88 @@ class Refusals(Repo):
         self.write(os.path.join(self.repo, ".hygiene-allow"), b"records: out\n")
         for argv in list(CHECK) + [["--json"]]:
             self.same(argv)
+
+
+# a run of `status` in a child, with an audit hook over every open, listing and change of
+# working folder: each path under the working folder it was started in is printed on stderr
+AUDIT = """import json, os, sys
+sys.path.insert(0, sys.argv[1])
+here = os.path.realpath(os.getcwd()) + os.sep
+hits = []
+def hook(event, args):
+    if event in ("open", "os.listdir", "os.scandir", "os.chdir") and args \\
+            and isinstance(args[0], (str, bytes)):
+        path = os.path.realpath(os.path.join(here, os.fsdecode(args[0])))
+        if event == "os.chdir" or (path + os.sep).startswith(here):
+            hits.append([event, path])
+sys.addaudithook(hook)
+from spec.cli import main
+code = main(["status"] + sys.argv[2:])
+sys.stderr.write("\\n" + json.dumps(hits) + "\\n")
+raise SystemExit(code)
+"""
+
+
+class Line3Write(Repo):
+    """`status <key> --write --repo DIR` writes inside `DIR` alone."""
+
+    def test_the_file_written_is_the_one_written_from_inside(self):
+        lists = with_lists(self.load("order"))
+        path = os.path.join(self.req, KEY, "STATUS.md")
+        listing = sorted(os.listdir(self.away))
+        p = self.run_tool("status", KEY, "--write", "--repo", self.repo, *lists, cwd=self.away)
+        self.assertEqual((p.returncode, p.stdout, p.stderr),
+                         (0, b"status: wrote requirements/bakery/STATUS.md\n", b""))
+        with open(os.path.join(states_fixture.TOP, "order", "STATUS.md"), "rb") as fh:
+            self.assertEqual(self.read(path), fh.read())
+        self.assertEqual(sorted(os.listdir(self.away)), listing)
+        before = os.stat(path)
+        p = self.run_tool("status", KEY, "--write", "--repo", self.repo, *lists, cwd=self.away)
+        self.assertEqual((p.returncode, p.stdout),
+                         (0, b"status: requirements/bakery/STATUS.md is current\n"))
+        after = os.stat(path)
+        self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+        written = self.read(path)
+        os.unlink(path)
+        q = self.run_tool("status", KEY, "--write", *lists)
+        self.assertEqual((q.returncode, q.stdout, self.read(path)),
+                         (0, b"status: wrote requirements/bakery/STATUS.md\n", written))
+        self.assertEqual(sorted(os.listdir(self.away)), listing)
+
+    def test_with_no_key_each_key_is_written_inside_dir(self):
+        lists = with_lists(self.desk() + self.load("order"))
+        p = self.run_tool("status", "--write", "--repo", self.repo, *lists, cwd=self.away)
+        self.assertEqual((p.returncode, p.stderr), (0, b""), p.stdout)
+        self.assertEqual(p.stdout, b"status: wrote requirements/bakery/STATUS.md\n"
+                                   b"status: wrote requirements/loans/STATUS.md\n")
+        self.assertEqual(os.listdir(self.away), [])
+
+
+class Line4NothingOfTheWorkingFolder(Repo):
+    """With a working folder that holds its own `requirements/` and store, a run with `--repo`
+    opens, lists and changes to no file or folder of it."""
+
+    def audited(self, argv, cwd):
+        script = self.write(os.path.join(self.tmp, "tool", "audited.py"), AUDIT)
+        p = subprocess.run([sys.executable, script, LIB] + argv, cwd=cwd,
+                           env=dict(self.env, PYTHONDONTWRITEBYTECODE="1"),
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        said = p.stderr.decode("utf-8").rsplit("\n", 2)
+        return p.returncode, p.stdout, said[0], json.loads(said[1])
+
+    def test_every_form_opens_nothing_of_the_working_folder(self):
+        self.desk()
+        self.write(self.live, file_of("loans", 3))
+        self.store_of(self.repo)
+        top = self.checkout("oven-app")
+        states_fixture.copy_into(os.path.join(top, "requirements", KEY), "specified")
+        self.write(os.path.join(top, "requirements", KEY + ".md"), file_of(KEY, 3))
+        self.store_of(top)
+        for argv in list(CHECK) + forms(KEY, []) + [[KEY, "--write"], ["--write"]]:
+            with self.subTest(argv=argv):
+                code, out, err, hits = self.audited(argv + ["--repo", top], self.repo)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(hits, [])
+        # the hook sees the working folder's files where no `--repo` is given
+        code, out, err, hits = self.audited(["--check"], self.repo)
+        self.assertIn(["open", self.live], hits)
