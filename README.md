@@ -62,8 +62,9 @@ The two lines at the top install the plugin, which runs without the terminal com
 | `agentik spec describe --json` | prints what the suite reads of the tool, one `agentik.describe/1` object |
 | `agentik spec doctor [--json]` | checks this machine for the tool, one row a check |
 | `agentik spec install-cli [--prefix P]` | places the command on PATH |
+| the skill `convert` | the procedure a session follows to convert one key's newest delta to statements in force, new statements, deferrals and proposals, as the page [docs/spec-convert.md](docs/spec-convert.md) states it |
 
-No skill, agent or hook.
+No agent or hook.
 
 Exit codes: 0 done, 1 a check failed (for `lint`, a finding refused; for `intake`, a refused revision; for `accept` and `reject`, a refused batch or draft; for `render --check`, a problem), 2 usage (an unknown verb or option, or a file that cannot be read; for the store's verbs also no checkout, no store, the wrong checkout or branch, a held lock, or a store the lint refuses before a write), 3 a check that could not be read.
 

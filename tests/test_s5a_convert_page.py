@@ -135,3 +135,12 @@ class ThePage(Holder):
                                                                   "5. ", "6. ", "7. ")]
         self.assertEqual(len(steps), 7)
         self.assertNotIn("—", page)
+
+    def test_the_readme_names_the_skill_and_two_pages_link_the_page(self):
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
+            readme = fh.read()
+        self.assertIn("| the skill `convert` |", readme)
+        self.assertIn("[docs/spec-convert.md](docs/spec-convert.md)", readme)
+        for name in ("spec-allocation.md", "spec-store.md"):
+            with open(os.path.join(ROOT, "docs", name), encoding="utf-8") as fh:
+                self.assertEqual(fh.read().count("](spec-convert.md)"), 1, name)
