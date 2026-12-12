@@ -3,8 +3,8 @@
     agentik-spec --help | --version | version | help [VERB]
     agentik-spec lint <file> [--history <log>] [--proposals <log>] [--json]
     agentik-spec intake <file> [--dry-run] [--json]
-    agentik-spec status [<key>] [--statements FILE]... [--json | --write]
-    agentik-spec status --check [--json]
+    agentik-spec status [<key>] [--statements FILE]... [--json | --write] [--repo DIR]
+    agentik-spec status --check [--json] [--repo DIR]
     agentik-spec allocation <key> <id>... (--to R/N.K)... (--choice R/N)... | --defer REASON
                  [--dry-run] [--json]
     agentik-spec allocation <key> <id>... --proposal P<n> [--dry-run] [--json]
@@ -122,7 +122,8 @@ DETAIL = {
     ),
     "status": (
         "usage: agentik spec status [<key>] [--statements FILE]... [--json | --write]",
-        "       agentik spec status --check [--json]",
+        "           [--repo DIR]",
+        "       agentik spec status --check [--json] [--repo DIR]",
         "",
         "For <key>, or each key with an intake log in name order, gives each sentence and",
         "quality the first state that applies: removed, held, question, diverged, owed,",
@@ -136,7 +137,9 @@ DETAIL = {
         "is above the last its intake log holds, with the intake command to run, and one",
         "line for a file whose front matter or log cannot be read; it reads each file's",
         "front matter and its log's last line alone, writes nothing and exits 0; --json",
-        "prints one agentik.spec.status-check/1 object.",
+        "prints one agentik.spec.status-check/1 object. --repo DIR, in either form, reads",
+        "from DIR in place of the working folder: the records holder and the checkout's",
+        "own store are found from it, and the output is what a run inside DIR prints.",
     ),
     "allocation": (
         "usage: agentik spec allocation <key> <id>... (--to <repo>/<N.K>)...",

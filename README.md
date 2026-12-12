@@ -51,8 +51,8 @@ The two lines at the top install the plugin, which runs without the terminal com
 | `agentik spec --help` | lists the verbs and the exit codes |
 | `agentik spec lint <file> [--history <log>] [--proposals <log>] [--json]` | checks a requirements file's form, one line a finding |
 | `agentik spec intake <file> [--dry-run] [--json]` | takes a ready revision in and prints its delta |
-| `agentik spec status --check [--json]` | lists the ready revisions that wait for an intake |
-| `agentik spec status [<key>] [--statements FILE]... [--json \| --write]` | gives each id's state; `--write` writes `requirements/<key>/STATUS.md` |
+| `agentik spec status --check [--json] [--repo DIR]` | lists the ready revisions that wait for an intake |
+| `agentik spec status [<key>] [--statements FILE]... [--json \| --write] [--repo DIR]` | gives each id's state; `--write` writes `requirements/<key>/STATUS.md`; `--repo DIR` reads from `DIR` in place of the working folder |
 | `agentik spec propose --title T --area A [--adr N]` | writes a draft spec record; `--renumber N` gives a draft the next number |
 | `agentik spec accept N [N ...] --source S` | accepts drafts into the spec store; `--preview` prints the batch and writes nothing |
 | `agentik spec reject N --reason R` | freezes a draft as rejected, its number kept |
