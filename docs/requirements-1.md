@@ -6,6 +6,8 @@ A product keeps its requirements in one Markdown file per area of the product. T
 
 A whole file of this format is [examples/queue.md](examples/queue.md); every file under `docs/examples/` passes the lint.
 
+A session writes a file of this format with a person through the skill `author`, as [spec-author.md](spec-author.md) states it.
+
 ## The front matter
 
 Line 1 is `---`. Then one `key: value` line for each of these five keys, each once, in any order, then a line `---`.
