@@ -193,7 +193,8 @@ cannot be listed, or any fault of the check gives the `not checked` line. The li
 nothing: the batch is written before the check runs, and `accept`'s exit code, its stdout and
 its files are the same with the line as without it. `accept --preview` prints the same line
 for the store as the batch would leave it. Where the holder has no key with an intake log, no
-line of the allocation is printed. A refused batch prints none.
+line of the allocation is printed. A refused batch prints none. A conversion writes a line
+to the successor for each id the line names ([spec-convert.md](spec-convert.md)).
 
 ## A worked example
 

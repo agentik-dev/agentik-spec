@@ -5,7 +5,8 @@ a spec store ([spec-store.md](spec-store.md)) holds the behaviour statements tha
 allocation log is the one place the link between the two is stored: a line sends one product id,
 at one revision taken in, to statements and choices, to a deferral with its reason, or to a
 proposal. A statement's text and id never change when the requirement it serves is revised, or
-when it comes to serve another one: a new line says so.
+when it comes to serve another one: a new line says so. The procedure by which a session
+writes a key's lines is [spec-convert.md](spec-convert.md).
 
 ## The log
 
