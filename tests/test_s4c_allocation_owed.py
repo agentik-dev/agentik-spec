@@ -75,6 +75,7 @@ class Line6ClosedOwes(Owed):
 
     def test_a_line_that_names_a_closed_proposal_accounts_for_nothing_at_any_revision(self):
         self.close(1, "declined", text="The code comes back to the requirement.")
+        self.take(desk(1).replace(b"revision: 1\n", b"revision: 3\n", 1))
         with open(self.alog, "ab") as fh:
             fh.write(line(id="R1.2", revision=2, statements=None, proposal="P1"))
             fh.write(line(id="R1.2", revision=3, statements=None, proposal="P1"))

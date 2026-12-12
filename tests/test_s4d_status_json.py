@@ -11,7 +11,8 @@ import json
 import os
 import shutil
 
-from spec import states
+import reqlint
+from spec import intake, states
 from tests import states_fixture
 from tests.test_s2_intake import FIXTURES, Checkout
 
@@ -34,6 +35,11 @@ class Status(Checkout):
                 lists.append(os.path.join(folder, n))
             elif n != "STATUS.md":
                 shutil.copy(os.path.join(folder, n), os.path.join(self.req, "loans", n))
+        # revision 2 taken in, as the fixture's commands take it in before its lines at 2
+        with open(os.path.join(folder, "2.md"), encoding="utf-8") as fh:
+            doc = reqlint.parse(fh.read())
+        with open(os.path.join(self.req, "loans", "intake.jsonl"), "ab") as fh:
+            fh.write(intake.log_line(doc, reqlint.digests(doc), "2026-12-02"))
         return lists
 
     def status(self, *argv):

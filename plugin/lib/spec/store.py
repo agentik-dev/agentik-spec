@@ -702,8 +702,7 @@ def allocation_said(store, batch, state=None):
     named, owed = [], 0
     for key in keys:
         place = allocation.place_of(None, key, holder)
-        history = intake.read_log(place.intake, key)
-        lines = allocation.read_log(place.log, key)
+        history, lines = allocation.read_key(place, key)
         known = proposals.proposals_at(place, key)
         one = states.states_of(history, lines, known, lists)
         owed += one.counts["owed"]
