@@ -39,11 +39,10 @@ here.
 ## How you ask
 
 Put every open proposal in one batch, never one at a time. Before you put the batch to the
-person, render it once through the suite's plain-language skill, the one whose description says
-it renders text as a human-facing narrative, with the reader named as the product side (its
-audience profile `product`). Where that skill is not installed, say so once and write the
-questions yourself: short plain sentences, the person's own words for their product, no id
-without its sentence.
+person, render it once through the `respeak` skill (`respeak:respeak` in a session's list of
+skills), with the reader named as the product side (its audience profile `product`). Where that
+skill is not installed, say so once and write the questions yourself: short plain sentences, the
+person's own words for their product, no id without its sentence.
 
 Ask through `AskUserQuestion`: one question a proposal, its choices as the options, the
 recommended one first and marked as recommended. It takes at most four questions a call: pass

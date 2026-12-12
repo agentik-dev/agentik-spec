@@ -34,8 +34,8 @@ ONE_BATCH = "Put every open proposal in one batch, never one at a time."
 ONCE = ("For the whole batch, set `revision:` to one above the `revision` that step 1 read, the "
         "last taken in; where the file holds that number already, leave it.")
 READY = "Where they say ready, set `status: ready`, run step 6's lint once more, then run"
-RENDER = ("render it once through the suite's plain-language skill, the one whose description "
-          "says it renders text as a human-facing narrative,")
+RENDER = ("render it once through the `respeak` skill (`respeak:respeak` in a session's list of "
+          "skills),")
 PROFILE = "with the reader named as the product side (its audience profile `product`)"
 NO_RENDER = ("Where that skill is not installed, say so once and write the questions yourself: "
              "short plain sentences, the person's own words for their product, no id without its "
