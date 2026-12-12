@@ -1,7 +1,12 @@
 """`agentik spec status`: each id's state, and the revisions that wait for an intake.
 
-    agentik spec status [<key>] [--statements FILE]... [--json | --write]
-    agentik spec status --check [--json]
+    agentik spec status [<key>] [--statements FILE]... [--json | --write] [--repo DIR]
+    agentik spec status --check [--json] [--repo DIR]
+
+`--repo DIR`, in either form, takes the place of the working folder: the records holder and
+the checkout's own spec store are found from `DIR` as from inside it, and a path a form prints
+is made as it is made from inside `DIR`; a `DIR` that is no folder, or in no git checkout, is
+exit 2. No function changes the process's working folder.
 
 The first form gives each sentence and quality of a key the first of the ten states of
 `states.STATES` that applies, the key's open questions, its open proposals (each marked `stale`
@@ -18,7 +23,7 @@ cannot be written, a file or folder flagged immutable or append-only; then every
 file is made, and only then are they renamed.
 
 `--check` is its own form: for each `requirements/*.md` of the records holder found from the
-working folder, in name order, it reads the front matter up to its closing `---` and no
+working folder (or `DIR`), in name order, it reads the front matter up to its closing `---` and no
 further, at most 64 KB, with reqlint's front-matter reader, and the last line of
 `requirements/<key>/intake.jsonl`, with reqlint's log reader. It starts no process but the
 resolver's, writes nothing, and exits 0 whatever it finds, so it never fails a caller; only a
@@ -44,6 +49,10 @@ FRONT = 65536
 # a word is echoed back only where it is plain, as the command line's own refusals do
 PLAIN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 SAFE = re.compile(r"^[A-Za-z0-9/._-]+$")
+REPO = "--repo"
+# the end of `holder_of`'s words for a folder in no git checkout: with `--repo`, the `--check`
+# form refuses such a `DIR`, as the store's verbs refuse it for theirs
+NO_CHECKOUT = " is in no git checkout, so it has no records holder"
 FILE_FORMAT = "agentik.spec-status/1"
 NAME = "STATUS.md"
 # a cell's text made harmless: a backslash, `|`, a backquote and `<` escaped, each line break
@@ -134,12 +143,15 @@ def last_revision(log, key):
         return False, None
 
 
-def scan(start):
+def scan(start, strict=False):
     """(waiting, unreadable): each waiting file as (key, revision, last, path) and each
-    unreadable one as (path, what), in name order."""
+    unreadable one as (path, what), in name order. With `strict` (a `--repo` given), a `start`
+    in no git checkout is the Refusal of `holder_of`; else it reads as no holder."""
     try:
         holder = holder_of(start)
-    except Refusal:
+    except Refusal as exc:
+        if strict and exc.message.endswith(NO_CHECKOUT):
+            raise
         return [], []
     folder = os.path.join(holder, "requirements")
     try:
@@ -170,25 +182,68 @@ def scan(start):
     return waiting, unreadable
 
 
+def repo_value(argv, i, word, repo):
+    """(DIR, next index) of `--repo` at `argv[i]`, in either form, as the store's verbs read
+    it; a Refusal where it is given twice or has no value. Both forms of `status` parse it
+    here."""
+    from .allocation import _value
+    if repo is not None:
+        raise Refusal("%s is given twice; agentik spec status --help" % REPO)
+    try:
+        return _value(argv, i, word, REPO)
+    except Refusal as exc:
+        raise Refusal(exc.message.replace("agentik spec allocation --help",
+                                          "agentik spec status --help"))
+
+
+def start_of(repo):
+    """The folder the records holder and the own store are found from: the working folder, or
+    `DIR` of `--repo` resolved through any link, as the working folder reads from inside it; a
+    Refusal, in the store's words, where `DIR` is no folder."""
+    if repo is None:
+        return os.getcwd()
+    folder = os.path.abspath(repo)
+    if not os.path.isdir(folder):
+        raise Refusal("%s is no folder" % reqlint.shown(folder, None), "no_checkout")
+    return os.path.realpath(folder)
+
+
+def shown_from(path, here):
+    """`path` as `shown_path` shows it, made relative to `here` in place of the working folder
+    where `here` is given."""
+    if here is None:
+        return shown_path(path)
+    prefix = here.rstrip(os.sep) + os.sep
+    if path.startswith(prefix) and len(path) > len(prefix):
+        path = path[len(prefix):]
+    return reqlint.shown(path, None)
+
+
 def parse_args(argv):
+    """(as_json, DIR or None) of the `--check` form; a Refusal for a usage error."""
     check = as_json = False
-    for word in argv:
+    repo = None
+    i = 0
+    while i < len(argv):
+        word = argv[i]
         if word == "--check" and not check:
-            check = True
+            check, i = True, i + 1
         elif word == "--json" and not as_json:
-            as_json = True
+            as_json, i = True, i + 1
+        elif word.split("=", 1)[0] == REPO:
+            repo, i = repo_value(argv, i, word, repo)
         elif PLAIN.match(word):
             raise Refusal("status takes no word `%s`; agentik spec status --help" % word)
         else:
             raise Refusal("status takes no such word; agentik spec status --help")
-    return as_json
+    return as_json, repo
 
 
 def parse_states(argv):
-    """(key or None, the --statements values, as_json, write) of the states' form; a Refusal
-    for a usage error."""
+    """(key or None, the --statements values, as_json, write, DIR or None) of the states'
+    form; a Refusal for a usage error."""
     from .allocation import _value
-    words, files, as_json, write = [], [], False, False
+    words, files, as_json, write, repo = [], [], False, False, None
     i = 0
     while i < len(argv):
         word = argv[i]
@@ -206,6 +261,8 @@ def parse_states(argv):
             if value == "-" and "-" in files:
                 raise Refusal("--statements - reads standard input once, and it is given twice")
             files.append(value)
+        elif name == REPO:
+            repo, i = repo_value(argv, i, word, repo)
         elif word.startswith("-"):
             raise Refusal("no option `%s`; agentik spec status --help" % reqlint.shown(word))
         else:
@@ -215,15 +272,16 @@ def parse_states(argv):
         raise Refusal("status takes one key or none; agentik spec status --help")
     if as_json and write:
         raise Refusal("--json and --write are two forms; give one; agentik spec status --help")
-    return (words[0] if words else None), files, as_json, write
+    return (words[0] if words else None), files, as_json, write, repo
 
 
-def own_lists():
-    """{repo: (live, removed)} of the working checkout's own spec store, read with its proof
-    and no result file; empty where it has none."""
+def own_lists(start=None):
+    """{repo: (live, removed)} of the own spec store of the checkout `start` (the working
+    folder where None) stands in, read with its proof and no result file; empty where it has
+    none."""
     from . import allocation, store
     try:
-        here = store.place(os.getcwd())
+        here = store.place(os.getcwd() if start is None else start)
         obj = store.statements_answer(here, True, []) if here.exists() else None
     except store.Refusal as exc:
         raise Refusal("the working checkout's spec store cannot be read: %s" % exc.message,
@@ -456,8 +514,9 @@ def run_states(argv, stdin):
     """(exit, stdout text) of the states' form; raises Refusal for exit 2. Only `--write`
     writes, and only after every key's refusals are passed."""
     from . import allocation, intake, proposals, states
-    key, files, as_json, write = parse_states(argv)
-    holder = holder_of(os.getcwd())
+    key, files, as_json, write, repo = parse_states(argv)
+    start = start_of(repo)
+    holder = holder_of(start)
     if key is not None:
         place = allocation.place_of(None, key, holder)
         if not os.path.isfile(place.intake):
@@ -468,7 +527,7 @@ def run_states(argv, stdin):
         keys = allocation.keys_of(holder)
     lists = {}
     if keys:
-        lists = allocation.read_lists(files, stdin) if files else own_lists()
+        lists = allocation.read_lists(files, stdin) if files else own_lists(start)
     found, unread = [], set()
     # as `allocation --check` reads them: every key's logs of the holder, the keys given first,
     # so that a log its reader refuses is exit 2 with a key given or none
@@ -524,13 +583,15 @@ def main(argv, out, err, stdin=None):
         reqlint.write(out, text)
         return code
     try:
-        as_json = parse_args(argv)
+        as_json, repo = parse_args(argv)
+        start = start_of(repo)
+        waiting, unreadable = scan(start, repo is not None)
     except Refusal as exc:
         if "--json" in argv:
             reqlint.write(out, error_object(SCHEMA, exc))
         reqlint.write(err, "status: %s\n" % exc.message)
         return 2
-    waiting, unreadable = scan(os.getcwd())
+    here = None if repo is None else start
     if as_json:
         reqlint.write(out, json.dumps({
             "schema": SCHEMA, "ok": True, "tool": "spec",
@@ -542,9 +603,9 @@ def main(argv, out, err, stdin=None):
     for key, revision, last, path in waiting:
         lines.append((path, "spec: %s revision %d is ready and not taken in (last %s); run: "
                       "agentik spec intake %s" % (key, revision, "none" if last is None else last,
-                                                  for_shell(shown_path(path)))))
+                                                  for_shell(shown_from(path, here)))))
     for path, what in unreadable:
-        lines.append((path, "spec: %s: %s unreadable" % (shown_path(path), what)))
+        lines.append((path, "spec: %s: %s unreadable" % (shown_from(path, here), what)))
     lines.sort(key=lambda pair: pair[0])
     if lines:
         reqlint.write(out, "".join(line + "\n" for _, line in lines))
