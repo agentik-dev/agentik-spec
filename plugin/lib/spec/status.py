@@ -205,7 +205,34 @@ def start_of(repo):
     folder = os.path.abspath(repo)
     if not os.path.isdir(folder):
         raise Refusal("%s is no folder" % reqlint.shown(folder, None), "no_checkout")
-    return os.path.realpath(folder)
+    return spelled(folder)
+
+
+def spelled(folder):
+    """`folder`, an absolute path of a folder, resolved through any link and in the spelling the
+    file system holds: what `os.getcwd()` returns in a process started inside it. On a file
+    system that folds case or Unicode normalization a name given in another spelling still
+    opens the folder; the system's own path of a descriptor opened on it (`F_GETPATH`, where
+    `fcntl` has it) is the name the working folder has there. Where the system gives none,
+    `os.path.realpath`."""
+    try:
+        import fcntl
+        ask = fcntl.F_GETPATH
+    except (ImportError, AttributeError):
+        return os.path.realpath(folder)
+    try:
+        fd = os.open(folder, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) |
+                     getattr(os, "O_CLOEXEC", 0))
+    except OSError:
+        return os.path.realpath(folder)
+    try:
+        said = fcntl.fcntl(fd, ask, bytes(1024)).split(b"\0", 1)[0]
+    except OSError:
+        said = b""
+    finally:
+        os.close(fd)
+    path = os.fsdecode(said)
+    return path if os.path.isabs(path) else os.path.realpath(folder)
 
 
 def shown_from(path, here):

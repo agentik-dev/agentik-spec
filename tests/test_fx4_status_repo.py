@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+import unicodedata
 
 from spec import record, speclog, store
 from tests import states_fixture
@@ -431,3 +432,63 @@ class NoCallAsksForTheWorkingFolder(Repo):
                 said = self.blind(argv + ["--repo", top])
                 self.assertEqual(said, self.inside(argv, top))
                 self.assertEqual(said[0], 2)
+
+
+def folds(tmp, made, given):
+    """Whether the file system of `tmp` takes the name `given` for a folder made as `made`."""
+    probe = os.path.join(tmp, made)
+    os.makedirs(probe)
+    try:
+        return os.path.isdir(os.path.join(tmp, given)) and \
+            os.path.samefile(probe, os.path.join(tmp, given))
+    finally:
+        os.rmdir(probe)
+
+
+CAFE = unicodedata.normalize("NFC", "café")
+
+
+class AnotherSpelling(Repo):
+    """On a file system that folds case or Unicode normalization, a `DIR` in another spelling
+    of the checkout gives the bytes and the exit of a run inside it."""
+
+    def waiting_and_unreadable(self, top):
+        states_fixture.copy_into(os.path.join(top, "requirements", KEY), "specified")
+        self.write(os.path.join(top, "requirements", KEY + ".md"), file_of(KEY, 3))
+        self.write(os.path.join(top, "requirements", "zz.md"), "---\nnot closed\n")
+
+    def each_form(self, top, given):
+        for argv in list(CHECK) + forms(KEY, []):
+            with self.subTest(argv=argv, given=given):
+                p = self.same(argv, inside=top, repo=given)
+                if argv == ["--check"]:
+                    self.assertEqual(p.stdout.count(b" requirements/"), 2, p.stdout)
+
+    def test_in_another_case(self):
+        if not folds(self.tmp, "Fold-Probe", "fOLD-pROBE"):
+            self.skipTest("the temp folder's file system does not fold case")
+        self.waiting_and_unreadable(self.repo)
+        self.each_form(self.repo, os.path.join(self.tmp, "WIDGET"))
+        self.each_form(self.repo, os.path.join(self.tmp, "Widget") + os.sep)
+
+    def test_in_the_decomposed_form(self):
+        nfd = unicodedata.normalize("NFD", CAFE)
+        if not folds(self.tmp, CAFE + "-probe", nfd + "-probe"):
+            self.skipTest("the temp folder's file system does not fold Unicode normalization")
+        top = self.checkout(CAFE)
+        self.waiting_and_unreadable(top)
+        self.each_form(top, os.path.join(self.tmp, nfd))
+
+    def test_a_folder_in_no_checkout_is_named_as_from_inside(self):
+        if not folds(self.tmp, "Fold-Probe", "fOLD-pROBE"):
+            self.skipTest("the temp folder's file system does not fold case")
+        loose = os.path.join(self.tmp, "loose")
+        os.makedirs(loose)
+        p = self.run_tool("status", cwd=loose)
+        self.assertEqual(p.stderr, ("status: %s is in no git checkout, so it has no records "
+                                    "holder\n" % loose).encode("utf-8"))
+        for argv in ([], ["--json"], ["--check"], ["--check", "--json"], [KEY]):
+            with self.subTest(argv=argv):
+                q = self.run_tool("status", *(argv + ["--repo", os.path.join(self.tmp, "LOOSE")]),
+                                  cwd=self.away)
+                self.assertEqual((q.returncode, q.stderr), (2, p.stderr))
