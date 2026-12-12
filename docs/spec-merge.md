@@ -25,7 +25,8 @@ it stands and for the file's open questions. It reads nothing of the execution s
 Each open proposal is one question, and every question is put in one batch, never one at a time
 and never with a proposal left out. A question says what was asked for and why, in plain words,
 from the proposal's reason; it shows the sentence as it stands and, where one is proposed, the
-proposed sentence, side by side; it offers the choices the proposal allows (see the table below);
+proposed sentence, side by side; it offers the choices the proposal allows (see
+[The choices by kind](#the-choices-by-kind));
 and it recommends a choice, with its reason, where the records give one. A proposal with a
 proposed sentence recommends taking it, since its reason says why it is needed. A `stale`
 proposal recommends reading the sentence as it stands now first, since the proposal was written
@@ -34,6 +35,33 @@ the person's.
 
 The session never answers for the person. A proposal the person leaves unanswered stays open,
 nothing is written for it, and it is in the next batch.
+
+## The choices by kind
+
+The choices follow from what a proposal holds: whether it names ids, and whether it proposes a
+sentence. `raise` allows the shapes below and no other; a proposed sentence names at most one id.
+Each column is one form of the line under `## Answered`; a cell names the choice the session
+offers, `refused` where the lint with the proposals log refuses that form for the proposal, and
+`not offered` where the lint passes it and the session does not offer it, since there is no
+sentence to take.
+
+| kind | ids | proposed | `taken` | `taken as <id>` | `answered: <text>` | `declined: <reason>` |
+|---|---|---|---|---|---|---|
+| `question` | one | a sentence | take it | refused | write my own | decline |
+| `question` | one or more | none | refused | refused | answer | decline |
+| `cannot-meet` | one | a sentence | take it | refused | write my own | decline |
+| `cannot-meet` | one or more | none | refused | refused | answer | decline |
+| `diverged` | one | a sentence | take it | refused | write my own | decline |
+| `diverged` | one or more | none | refused | refused | answer | decline |
+| `uncovered` | one | a sentence | take it | refused | write my own | decline |
+| `uncovered` | none | a sentence | refused | take it as a new sentence | answer | decline |
+| `remark` | one | a sentence | take it | refused | write my own | decline |
+| `remark` | one or more | none | refused | refused | answer | decline |
+| `remark` | none | a sentence | refused | take it as a new sentence | answer | decline |
+| `remark` | none | none | refused | not offered | answer | decline |
+
+`taken` passes only once the named id's sentence is the proposed sentence word for word, so
+taking it is the edit and the line together.
 
 ## What each answer writes
 
