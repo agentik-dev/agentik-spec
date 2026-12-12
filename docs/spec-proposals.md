@@ -233,7 +233,7 @@ The proposals log then ends with the two closes:
 {"closed":"declined","date":"2026-12-08","format":"agentik.spec-proposal/1","id":"P2","key":"queue","revision":2,"text":"The report keeps to the worktrees it removed."}
 ```
 
-## Not built yet
-
-- A skill that puts the open proposals to a person. The states `question` and `diverged`,
-  `stale` and the generated status page are `status`'s ([spec-status.md](spec-status.md)).
+A session puts a key's open proposals to a person on the product side, in one batch, and writes
+each answer as a line of `## Answered` with the skill `merge` ([spec-merge.md](spec-merge.md)). The
+states `question` and `diverged`, `stale` and the generated status page are `status`'s
+([spec-status.md](spec-status.md)).

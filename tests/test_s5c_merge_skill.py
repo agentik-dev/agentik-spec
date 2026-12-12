@@ -168,3 +168,28 @@ class TheForms(Example):
         p = self.tool(*run_form("agentik spec intake <file> --dry-run", file="elsewhere/seeds.md"))
         self.assertEqual(p.returncode, 2)
         self.assertIn(b"requirements/seeds.md", p.stderr)
+
+
+NOT_BUILT = re.compile(r"skill that puts the open proposals to a person")
+
+
+class TheSurface(unittest.TestCase):
+    def test_the_readme_lists_the_skill_and_the_proposals_page_links_the_page(self):
+        rows_ = [ln for ln in read(os.path.join(ROOT, "README.md")).split("\n")
+                 if ln.startswith("| the skill `merge` |")]
+        self.assertEqual(len(rows_), 1)
+        self.assertIn("[docs/spec-merge.md](docs/spec-merge.md)", rows_[0])
+        text = read(os.path.join(ROOT, "docs", "spec-proposals.md"))
+        self.assertEqual(text.count("](spec-merge.md)"), 1)
+        self.assertNotIn("\n## Not built yet\n", text)
+
+    def test_no_page_says_the_skill_is_not_built(self):
+        paths = [os.path.join(ROOT, "README.md")]
+        for name in sorted(os.listdir(os.path.join(ROOT, "docs"))):
+            if name.endswith(".md"):
+                paths.append(os.path.join(ROOT, "docs", name))
+        for path in paths:
+            with self.subTest(path=os.path.basename(path)):
+                self.assertIsNone(NOT_BUILT.search(" ".join(read(path).split())))
+        self.assertIsNotNone(NOT_BUILT.search("a skill that puts the open proposals to a "
+                                              "person"))

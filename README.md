@@ -34,7 +34,7 @@ Version 0.4 has the format, its lint, the intake, and the spec store:
 - since 0.9, proposals, as the page [docs/spec-proposals.md](docs/spec-proposals.md) states it: `requirements/<key>/proposals.jsonl`, the records the execution side puts to the product side; `raise <key> --kind K --against <id> --from TEXT --reason TEXT [--proposed SENTENCE]`, which appends one and prints its id; `allocation <key> <id>... --proposal P<n>`, which sends ids to an open proposal; and the check's `no proposal` finding;
 - the plugin `spec` with two commands, `/spec:doctor` and `/spec:install-cli`, and `describe --json`, `doctor [--json]` and `install-cli`.
 
-Not built yet: a check of the choices a line names, `accept` running the allocation check first, and a skill that puts the open proposals to a person. Each comes with a later release.
+Not built yet: a check of the choices a line names, and `accept` running the allocation check first. Each comes with a later release.
 
 ## Does it work?
 
@@ -64,6 +64,7 @@ The two lines at the top install the plugin, which runs without the terminal com
 | `agentik spec install-cli [--prefix P]` | places the command on PATH |
 | the skill `convert` | the procedure a session follows to convert one key's newest delta to statements in force, new statements, deferrals and proposals, as the page [docs/spec-convert.md](docs/spec-convert.md) states it |
 | the skill `author` | the interview a session holds with a person on the product side, which ends in a requirements file the lint passes, read sentence against sentence, and taken in when the person says it is ready, as the page [docs/spec-author.md](docs/spec-author.md) states it |
+| the skill `merge` | the batch a session puts to a person on the product side, one question for each open proposal of a key, whose answers it writes into the requirements file, checks with the lint and takes in when the person says it is ready, as the page [docs/spec-merge.md](docs/spec-merge.md) states it |
 
 No agent or hook.
 
