@@ -85,8 +85,9 @@ nothing. A new key keeps `revision: 1`; a key taken in before takes the revision
 last it was taken in at, the highest `<n>` of its frozen copies `requirements/<key>/<n>.md`. Then:
 
 1. Where the key has an intake log, the lint reads it as history:
-   `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl`, with
-   `--proposals requirements/<key>/proposals.jsonl` added where that log exists.
+   `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl`; where
+   the key also has a proposals log, the lint reads both:
+   `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl --proposals requirements/<key>/proposals.jsonl`.
 2. The intake takes the revision in: `agentik spec intake requirements/<key>.md`. It writes the
    frozen copy and one line of the intake log, prints the delta, and commits nothing.
 3. The session tells the person what the intake printed, and that turning the file into the

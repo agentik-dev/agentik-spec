@@ -1,0 +1,130 @@
+---
+name: author
+description: Interview a person on the product side and write the requirements file the lint passes; use to start or change requirements/<key>.md.
+allowed-tools: Bash(agentik spec *), Bash(agentik-spec *), Read, Write, Edit, Grep, Glob, AskUserQuestion, Skill
+---
+
+# Write a requirements file with a person
+
+You interview a person on the product side about one area of their product and write what they
+say as a requirements file: `requirements/<key>.md`, where `<key>` is the area's short name. The
+format is stated in `docs/requirements-1.md` of the tool's repository; the page
+`docs/spec-author.md` there states this procedure for a person, with a worked example.
+
+The ids of the file: `G1` is a goal, `N1` a non-goal, `R1` a requirement group, `R1.2` sentence 2
+of group `R1`, `Q1` a quality and `?1` an open question. When you name an id to the person, give
+its sentence beside it.
+
+## What you never do
+
+- Never invent a requirement the person did not state: a gap you see is asked as a question or
+  written under `## Open questions`.
+- Never take in a draft: the intake runs only after the person says the file is ready.
+- Never set `status: ready` but on the person's word alone.
+- Never edit a requirements file that exists but on the person's word.
+- Never raise the revision number by yourself: it moves only when the person marks the file ready.
+
+## How you ask
+
+Ask a few questions at a time. Before you put a block of questions or findings to the person,
+render it once through the suite's plain-language skill, the one whose description says it renders
+text as a human-facing narrative, with the reader named as the product side (its audience profile
+`product`). Where that skill is not installed, say so once and write the questions yourself:
+short sentences, the person's own words for their product, no id without its sentence.
+
+Ask through `AskUserQuestion`, each question with a recommended answer where you have one. Where
+the session has no `AskUserQuestion`, print the questions as a numbered list and stop for the
+answers.
+
+## The file
+
+The file is `requirements/<key>.md` at the top of the records holder: the git checkout that holds
+the product's working records, usually the checkout you work in. A new file takes this form, with
+only the sections the answers fill (`Problem` and `Requirements` are required):
+
+```
+---
+format: requirements/1
+key: <key: a lower-case letter, then lower-case letters, digits and ->
+title: <the area's title>
+revision: 1
+status: draft
+---
+
+## Problem
+
+<what the area solves, in the person's terms>
+
+## Goals
+
+- G1: <what it aims for, with a number>.
+
+## Non-goals
+
+- N1: <what it leaves out>.
+
+## Requirements
+
+### R1: <heading>
+Priority: must
+
+- R1.1: When <what a user does>, the <product> shall <what it does in answer>.
+
+## Qualities
+
+- Q1: <name>. Scale: <unit>. Meter: <how it is measured>. Must: <threshold>.
+
+## Open questions
+
+- ?1 (R1.1): <the question, naming the ids it bears on>
+```
+
+A sentence holds `shall` once and ends with one full stop. It opens `The <product> shall`, or
+with clauses in this order: `Where <feature>,` then `While <state>,` then one of
+`When <event>,` or `If <failure>, then`. A group holds the sentences of one priority: `must`,
+`should` or `could`. Avoid `some`, `about`, `fast` and `easy`: give a number. The lint refuses
+`and/or`, `etc`, `TBD`, `as appropriate` and `if possible`.
+
+## The steps
+
+1. **Find the file.** Ask the area and its key. Where `requirements/<key>.md` exists, read it
+   and ask whether the person wants it changed; edit it only on their yes, keep its
+   `revision:` line as it stands, and set `status: draft` while you work.
+2. **Interview**, in this order: the area and its key, and the problem it solves; who uses it
+   and what they want from it (the goals, each with a number); what it must not become (the
+   non-goals); then, for each thing a user does, what the product does in answer, and how much
+   it matters (`must`, `should` or `could`); the qualities (speed, limits, what happens on a
+   failure); what is still unknown (the open questions). Write each answer down in the person's
+   words first, then turn it into lines of the file, and show each line beside the words it
+   came from.
+3. **Write and check.** Write the file, then run `agentik spec lint requirements/<key>.md`.
+   The last line reads `reqlint: requirements/<key>.md: ok, ...` where it passes; each other
+   line is a finding with its line number. Fix the form yourself and run the lint again, until
+   it passes; ask the person only where a fix would change the meaning. After the first write,
+   run `agentik spec intake requirements/<key>.md --dry-run` once: it writes nothing, and
+   `the status is draft` means the file is in its place; an exit 2 that names another path
+   means the file belongs there: move it and run the lint again.
+4. **Read the sentences against each other**, before you offer the file as ready. Read every
+   sentence and quality against every other, and against the goals and the non-goals, for six
+   kinds: the same trigger with responses that cannot both hold; two limits on one quantity that
+   disagree; a sentence a non-goal rules out; a sentence stated twice in two groups; a sentence
+   that depends on an open question; a response with no trigger a user can cause. The page
+   `docs/spec-author.md`, "The pass between sentences", gives one pair of each. Put each finding
+   to the person with the two lines side by side and ask which holds; write their choice into
+   the file and run the lint again. Tell the person how many pairs you read and what you found,
+   or that you found nothing.
+5. **Offer the file as ready.** Ask the person whether the file is ready. Where they say no,
+   go back to the step they name. Where they say ready, set `status: ready`. A new key keeps
+   `revision: 1`; a key taken in before takes the revision one above its highest frozen copy
+   `requirements/<key>/<n>.md`.
+6. **Take it in.** Where the key has an intake log, `requirements/<key>/intake.jsonl`, run
+   `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl`; where
+   the key also has `requirements/<key>/proposals.jsonl`, run in its place
+   `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl --proposals requirements/<key>/proposals.jsonl`.
+   Fix what it refuses with the person. Then run `agentik spec intake requirements/<key>.md`. It prints
+   one line for each class of change (`added`, `reworded`, `removed`, ...), then
+   `intake: <key> revision <n> taken in (last <m>): requirements/<key>/<n>.md`. An exit 1 names
+   what it refused: mend it and run it again.
+7. **Tell the person** what the intake printed, that it wrote the frozen copy and the intake
+   log and commits nothing, so the live file and both are theirs to commit, and that turning the
+   file into the product's behaviour statements is the execution side's work.

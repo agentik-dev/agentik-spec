@@ -1,0 +1,118 @@
+"""Packet s5b-author, the skill: plugin/skills/author/SKILL.md, its frontmatter and bounds, the
+five things it never does, each by its whole bullet, what it does with no plain-language skill
+and with no AskUserQuestion, by fixed words, and every command line of the skill and of
+docs/spec-author.md held against the usage lines of the tool's `cli.py`, by the check of
+tests/test_s5a_convert_skill.py. A text is split on `\\n` alone.
+"""
+
+import os
+import re
+import subprocess
+import sys
+import unittest
+
+from tests.test_s2_intake import ROOT
+from tests.test_s5a_convert_skill import bullets, commands, frontmatter, problems, read
+
+SKILL = os.path.join(ROOT, "plugin", "skills", "author", "SKILL.md")
+PAGE = os.path.join(ROOT, "docs", "spec-author.md")
+TOOLS = ["Bash(agentik spec *)", "Bash(agentik-spec *)", "Read", "Write", "Edit", "Grep", "Glob",
+         "AskUserQuestion", "Skill"]
+NEVER = ("Never invent a requirement the person did not state: a gap you see is asked as a "
+         "question or written under `## Open questions`.",
+         "Never take in a draft: the intake runs only after the person says the file is ready.",
+         "Never set `status: ready` but on the person's word alone.",
+         "Never edit a requirements file that exists but on the person's word.",
+         "Never raise the revision number by yourself: it moves only when the person marks the "
+         "file ready.")
+NO_RENDER = ("Where that skill is not installed, say so once and write the questions yourself: "
+             "short sentences, the person's own words for their product, no id without its "
+             "sentence.")
+NO_ASK = ("Where the session has no `AskUserQuestion`, print the questions as a numbered list and "
+          "stop for the answers.")
+PROFILE = "with the reader named as the product side (its audience profile `product`)"
+KINDS = ("the same trigger with responses that cannot both hold", "two limits on one quantity "
+         "that disagree", "a sentence a non-goal rules out", "a sentence stated twice in two "
+         "groups", "a sentence that depends on an open question", "a response with no trigger a "
+         "user can cause")
+
+
+def flat(path):
+    return " ".join(read(path).split())
+
+
+class TheFrontmatter(unittest.TestCase):
+    def test_the_skill_has_its_three_keys_inside_their_bounds(self):
+        fields, body = frontmatter(read(SKILL))
+        self.assertEqual(sorted(fields), ["allowed-tools", "description", "name"])
+        self.assertEqual(fields["name"], "author")
+        self.assertLessEqual(len(fields["description"].encode("utf-8")), 160)
+        self.assertIn("product side", fields["description"])
+        self.assertEqual(fields["allowed-tools"].split(", "), TOOLS)
+        if body and body[-1] == "":
+            body = body[:-1]
+        self.assertLessEqual(len(body), 140)
+
+    def test_the_plugins_description_bytes_are_inside_the_ceiling(self):
+        p = subprocess.run([sys.executable, os.path.join(ROOT, "scripts",
+                                                         "plugin-description-bytes"),
+                            os.path.join(ROOT, "plugin")], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        self.assertEqual((p.returncode, p.stderr), (0, b""), p.stdout)
+        self.assertIn(b"  skill  author\n", p.stdout)
+
+
+class TheText(unittest.TestCase):
+    def test_the_skill_names_each_of_the_five_things_it_never_does(self):
+        self.assertEqual(bullets(read(SKILL), "What you never do"), list(NEVER))
+
+    def test_the_skill_says_what_it_does_with_no_render_and_with_no_ask(self):
+        text = flat(SKILL)
+        for words in (NO_RENDER, NO_ASK, PROFILE,
+                      "Ask through `AskUserQuestion`, each question with a recommended answer "
+                      "where you have one."):
+            with self.subTest(words=words[:40]):
+                self.assertEqual(text.count(words), 1)
+
+    def test_ready_is_set_on_the_persons_word_and_the_intake_follows_it(self):
+        text = flat(SKILL)
+        ready = text.index("Where they say ready, set `status: ready`.")
+        self.assertLess(ready, text.index("Then run `agentik spec intake requirements/<key>.md`."))
+        self.assertLess(text.index("Read every sentence and quality against every other"), ready)
+
+    def test_the_skill_names_the_two_pages_and_the_six_kinds(self):
+        text = flat(SKILL)
+        self.assertIn("`docs/spec-author.md`", text)
+        self.assertIn("`docs/requirements-1.md`", text)
+        self.assertIn("`docs/spec-author.md`, \"The pass between sentences\"", text)
+        self.assertIn("## The pass between sentences", read(PAGE).split("\n"))
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                self.assertIn(kind, text)
+
+    def test_the_skills_steps_are_seven_and_numbered(self):
+        steps = [ln for ln in read(SKILL).split("\n") if re.match(r"^\d+\. \*\*", ln)]
+        self.assertEqual([s.split(".", 1)[0] for s in steps], [str(n) for n in range(1, 8)])
+
+
+class TheCommandLines(unittest.TestCase):
+    def test_every_command_of_the_skill_and_of_the_page_is_in_the_usage_lines(self):
+        for path, least in ((SKILL, 5), (PAGE, 5)):
+            with self.subTest(path=os.path.basename(path)):
+                text = read(path)
+                self.assertGreaterEqual(len(commands(text)), least)
+                self.assertEqual(problems(text), [])
+
+    def test_the_check_reads_the_verbs_the_skill_runs(self):
+        found = commands(read(SKILL))
+        self.assertEqual(set(v for v, _o, _l in found), {"lint", "intake"})
+        options = set(o for _v, opts, _l in found for o in opts)
+        self.assertEqual(options, {"--dry-run", "--history", "--proposals"})
+
+    def test_a_made_up_option_on_a_line_of_the_skill_fails_the_check(self):
+        text = read(SKILL)
+        written = "`agentik spec intake requirements/<key>.md --dry-run`"
+        self.assertEqual(text.count(written), 1)
+        found = problems(text.replace(written, written.replace("--dry-run", "--dryrun")))
+        self.assertEqual(len(found), 1, found)
+        self.assertTrue(found[0].startswith("intake has no --dryrun"), found)
