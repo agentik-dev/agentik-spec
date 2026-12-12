@@ -228,6 +228,12 @@ each open proposal of its log with its `id`, `kind` and `against`.
 
 Exit 2 prints one line on stderr; with `--json`, also the error object on stdout.
 
+`accept` runs this check too, after its write, over each key of the holder and its own spec
+store as the batch leaves it, and prints one line of it on stderr: the ids the batch makes
+`suspect` and the count of ids owed, or `not checked` where a log cannot be read. It refuses
+nothing; this check, run by the holder's `make check`, stays the one that refuses
+([spec-store.md](spec-store.md#the-allocations-line)).
+
 ## A worked example of three revisions
 
 The key is `queue`, from [examples/queue.md](examples/queue.md); its statements are in a made-up
@@ -303,5 +309,4 @@ The second, the fourth and the fifth check exit 1, each for its findings; the ot
 
 ## Not built yet
 
-- A check of the choices a line names, and `accept` running this check first: `accept` still
-  says the check is not built in this version.
+- A check of the choices a line names.

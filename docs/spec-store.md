@@ -170,6 +170,31 @@ a failure gives each replaced file its bytes back. After a write, `accept`, `rej
 `render` name `SPEC.md`, `spec/log.jsonl` and `spec/[0-9]*.md` once each in the checkout's
 `.claude/edit-gates`.
 
+### The allocation's line
+
+Where the records holder has a `requirements/` folder with a key that has an intake log,
+`accept` runs the allocation's check ([spec-allocation.md](spec-allocation.md#the-check))
+after its write, over each key of the holder and this checkout's store as the batch leaves
+it, and prints one line on stderr after its other lines, in one of three forms:
+
+```
+accept: allocation: suspect by this batch: <key> <id> <id>, <key> <id>; <n> owed; agentik spec allocation --check
+accept: allocation: no id made suspect; <n> owed; agentik spec allocation --check
+accept: allocation: not checked: <the reader's words>; agentik spec allocation --check
+```
+
+An id is named where its state ([spec-status.md](spec-status.md)) is `suspect` after the
+batch and its line in force names a statement of this repo that a record of the batch took out
+of force: reworded, replaced, retired or closed unbuilt. An id `suspect` before the batch by
+another statement alone is not named, and a statement of another repo is not judged. The keys
+come in name order and the ids in file order, at most 20 ids and then `and <k> more`; `<n>`
+counts the ids `owed` of every key. A log its reader refuses, a `requirements/` folder that
+cannot be listed, or any fault of the check gives the `not checked` line. The line refuses
+nothing: the batch is written before the check runs, and `accept`'s exit code, its stdout and
+its files are the same with the line as without it. `accept --preview` prints the same line
+for the store as the batch would leave it. Where the holder has no key with an intake log, no
+line of the allocation is printed. A refused batch prints none.
+
 ## A worked example
 
 Three records: the first adds two statements; the second rewords one and retires the other,
