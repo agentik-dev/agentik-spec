@@ -13,6 +13,7 @@ import unittest
 
 from tests.test_s2_intake import ROOT
 from tests.test_s5a_convert_skill import bullets, commands, frontmatter, problems, read
+from tests.test_s5b_author_page import FINAL, Holder
 
 SKILL = os.path.join(ROOT, "plugin", "skills", "author", "SKILL.md")
 PAGE = os.path.join(ROOT, "docs", "spec-author.md")
@@ -128,3 +129,57 @@ class TheSurface(unittest.TestCase):
         self.assertIn("[docs/spec-author.md](docs/spec-author.md)", rows[0])
         text = read(os.path.join(ROOT, "docs", "requirements-1.md"))
         self.assertEqual(text.count("](spec-author.md)"), 1)
+
+
+def spans(path=SKILL):
+    """Every code span of a text, its white space made one space."""
+    return re.findall(r"`([^`]*)`", " ".join(read(path).split()))
+
+
+def run_form(span, **names):
+    """A command of the skill as it is written, its `<name>` parts given: the argv after
+    `agentik spec`."""
+    for name, value in names.items():
+        span = span.replace("<%s>" % name, value)
+    assert span.startswith("agentik spec "), span
+    return span[len("agentik spec "):].split()
+
+
+def removed_form(path=SKILL):
+    """The line of `## Removed` in the skill's form of a file: (its id, its text)."""
+    lines = read(path).split("\n")
+    line = lines[lines.index("## Removed") + 2]
+    m = re.match(r"^- (R[0-9.]+): (<[^>]+>)$", line)
+    assert m, line
+    return m.group(1), m.group(2)
+
+
+class AChangedFile(Holder):
+    LINT = ("agentik spec lint requirements/<key>.md --history "
+            "requirements/<key>/intake.jsonl")
+
+    def test_a_dropped_sentence_is_refused_at_step_3_and_its_removed_line_passes(self):
+        self.assertIn(self.LINT, spans())
+        self.assertIn("\n## Removed\n", read(SKILL))
+        first = read(FINAL).replace("\nstatus: draft\n", "\nstatus: ready\n", 1)
+        self.place(first)
+        self.assertEqual(self.tool("intake", "requirements/tool-loans.md").returncode, 0)
+        dropped = [ln for ln in first.split("\n") if ln.startswith("- R1.5: ")][0]
+        second = (first.replace(dropped + "\n", "", 1).replace("\nrevision: 1\n", "\nrevision: 2\n", 1)
+                  .replace("\nstatus: ready\n", "\nstatus: draft\n", 1))
+        self.place(second)
+        p = self.tool(*run_form(self.LINT, key="tool-loans"))
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn(b"history-missing: R1.5", p.stdout)
+        form_id, form_text = removed_form()
+        line = ("- %s: " % form_id).replace(form_id, "R1.5") + "the counter keeps paper cards."
+        self.assertEqual(form_text[0] + form_text[-1], "<>")
+        third = second + "\n## Removed\n\n" + line + "\n"
+        self.place(third)
+        p = self.tool(*run_form(self.LINT, key="tool-loans"))
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.place(third.replace("\nstatus: draft\n", "\nstatus: ready\n", 1))
+        p = self.tool("intake", "requirements/tool-loans.md")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn(b"removed: R1.5\n", p.stdout)
+        self.assertIn(b"intake: tool-loans revision 2 taken in (last 1)", p.stdout)

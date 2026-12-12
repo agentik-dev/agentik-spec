@@ -34,6 +34,13 @@ refuses the draft with `the status is draft` and writes nothing; where the file 
 exits 2 and names the path the file belongs at. A file that exists is edited only on the
 person's word, and its revision number stays as it is until the person marks it ready.
 
+Where the key has an intake log, the lint reads it from the first write on,
+`agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl`, with
+`--proposals` added where the key has a proposals log, so a change that would be refused at the
+intake is refused while the person is still there. An id is never renumbered and never defined
+again. An id that leaves the file gets a line under `## Removed`, as `- R2.3: <reason>`, and a
+group's removed line stands for each of its sentences ([requirements-1.md](requirements-1.md#ids)).
+
 ## How an answer becomes a sentence
 
 The session shows each line it writes beside the words it came from. The words are the

@@ -77,7 +77,15 @@ Priority: must
 ## Open questions
 
 - ?1 (R1.1): <the question, naming the ids it bears on>
+
+## Removed
+
+- R2.3: <why it left the file>
 ```
+
+An id is never renumbered and never defined again. An id that leaves the file, a goal,
+non-goal, sentence, quality or group, gets a line under `## Removed`, as `- R2.3: <reason>`;
+a group's removed line stands for each of its sentences.
 
 A sentence holds `shall` once and ends with one full stop. It opens `The <product> shall`, or
 with clauses in this order: `Where <feature>,` then `While <state>,` then one of
@@ -97,8 +105,13 @@ with clauses in this order: `Where <feature>,` then `While <state>,` then one of
    failure); what is still unknown (the open questions). Write each answer down in the person's
    words first, then turn it into lines of the file, and show each line beside the words it
    came from.
-3. **Write and check.** Write the file, then run `agentik spec lint requirements/<key>.md`.
-   The last line reads `reqlint: requirements/<key>.md: ok, ...` where it passes; each other
+3. **Write and check.** Write the file, then run the lint. Where the key has no intake log, it
+   is `agentik spec lint requirements/<key>.md`. Where it has one,
+   `requirements/<key>/intake.jsonl`, run from the first write on
+   `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl`, or,
+   where `requirements/<key>/proposals.jsonl` exists too,
+   `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl --proposals requirements/<key>/proposals.jsonl`,
+   so an id dropped with no removed line is refused while the person is still there. The last line reads `reqlint: requirements/<key>.md: ok, ...` where it passes; each other
    line is a finding with its line number. Fix the form yourself and run the lint again, until
    it passes; ask the person only where a fix would change the meaning. After the first write,
    run `agentik spec intake requirements/<key>.md --dry-run` once: it writes nothing, and
@@ -117,11 +130,7 @@ with clauses in this order: `Where <feature>,` then `While <state>,` then one of
    go back to the step they name. Where they say ready, set `status: ready`. A new key keeps
    `revision: 1`; a key taken in before takes the revision one above its highest frozen copy
    `requirements/<key>/<n>.md`.
-6. **Take it in.** Where the key has an intake log, `requirements/<key>/intake.jsonl`, run
-   `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl`; where
-   the key also has `requirements/<key>/proposals.jsonl`, run in its place
-   `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl --proposals requirements/<key>/proposals.jsonl`.
-   Fix what it refuses with the person. Then run `agentik spec intake requirements/<key>.md`. It prints
+6. **Take it in.** Run step 3's lint once more, and fix what it refuses with the person. Then run `agentik spec intake requirements/<key>.md`. It prints
    one line for each class of change (`added`, `reworded`, `removed`, ...), then
    `intake: <key> revision <n> taken in (last <m>): requirements/<key>/<n>.md`. An exit 1 names
    what it refused: mend it and run it again.
