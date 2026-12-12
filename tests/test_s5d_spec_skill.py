@@ -356,9 +356,9 @@ class TheCommandsRun(unittest.TestCase):
 
     def test_each_command_line_of_the_skill_gives_what_the_skill_says(self):
         self.store()
-        spans = command_spans()
-        self.assertEqual(sorted(set(spans)), sorted(EXPECTED))
-        for span in sorted(set(spans)):
+        # Each command line once, but `agentik spec trace`: its own bullet and the lint's name it.
+        self.assertEqual(sorted(command_spans()), sorted(list(EXPECTED) + ["agentik spec trace"]))
+        for span in sorted(EXPECTED):
             code, lines = EXPECTED[span]
             with self.subTest(command=span):
                 p = self.run_cli(span[len("agentik spec "):].split())
