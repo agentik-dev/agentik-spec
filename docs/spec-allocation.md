@@ -127,6 +127,7 @@ written.
 | 2 | that folder, the intake log or the allocation log leads out of `requirements/` through a link |
 | 2 | the intake log or the allocation log cannot be read, or cannot be written; under `--proposal`, a proposals log the reader refuses |
 | 2 | the allocation log's last line is at a revision above the intake log's last revision, so a line written now would fall below it: the line names the key and both revisions |
+| 2 | the intake log holds no revision and the allocation log holds a line: `<key>: line <n> of the allocation log is at revision <r>, and the intake log holds no revision; nothing written` |
 | 1 | no revision of the key is taken in |
 | 1 | an id is a goal, a non-goal or a group |
 | 1 | an id was removed, itself or by its group, at a revision taken in |
@@ -224,7 +225,7 @@ each open proposal of its log with its `id`, `kind` and `against`.
 |---|---|
 | 0 | no finding |
 | 1 | a finding: an id owed, a statement not in force, a statement unread, or no proposal |
-| 2 | a bad argument, a second key, `-` twice, or two lists of one repo; a key that is no key, has no folder or no intake log; no git checkout; a log the reader refuses, of any key of the holder, with a key given or none, or a proposals log of a checked key the reader refuses; a list that cannot be read, is not JSON, or is no `agentik.spec.statements/1` object: one whose `ok` is not `true`, or with a `removed` entry whose `by` is no object of a whole `record`, a `kind` (`rewords`, `replaces`, `retires` or `unbuilt`) and a `statement` that is a string or null, each key present, is none |
+| 2 | a bad argument, a second key, `-` twice, or two lists of one repo; a key that is no key, has no folder or no intake log; no git checkout; a log the reader refuses, of any key of the holder, with a key given or none: a line whose revision falls below the line before it, or a line of the allocation log at a revision above the intake log's last revision (`<key>: line <n> of the allocation log is at revision <r>, above the intake log's last revision, <m>`; where the intake log holds no revision, `..., and the intake log holds no revision`), a line the writer never writes and that would otherwise stand as the line in force for each later change of its id; or a proposals log of a checked key the reader refuses; a list that cannot be read, is not JSON, or is no `agentik.spec.statements/1` object: one whose `ok` is not `true`, or with a `removed` entry whose `by` is no object of a whole `record`, a `kind` (`rewords`, `replaces`, `retires` or `unbuilt`) and a `statement` that is a string or null, each key present, is none |
 
 Exit 2 prints one line on stderr; with `--json`, also the error object on stdout.
 

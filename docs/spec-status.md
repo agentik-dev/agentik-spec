@@ -52,7 +52,11 @@ statements list as `allocation --check` reads it (`-` reads standard input once)
 holds each statement's proof. With no `--statements` it reads the working checkout's own spec
 store with its proof and no result file. It starts no process but the resolver's and the
 store's, and exits 0 whatever the states; a usage error, or a log or list its reader refuses,
-is exit 2 in the words `allocation --check` has for it.
+is exit 2 in the words `allocation --check` has for it. A line of an allocation log at a
+revision above its key's intake log's last revision is such a refusal (`<key>: line <n> of the
+allocation log is at revision <r>, above the intake log's last revision, <m>`), as is any line
+of a key whose intake log holds no revision; `--write` then writes nothing, and `--check`,
+which reads no allocation log, is unchanged.
 
 ## The states, in order
 
