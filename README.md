@@ -65,6 +65,7 @@ The two lines at the top install the plugin, which runs without the terminal com
 | the skill `convert` | the procedure a session follows to convert one key's newest delta to statements in force, new statements, deferrals and proposals, as the page [docs/spec-convert.md](docs/spec-convert.md) states it |
 | the skill `author` | the interview a session holds with a person on the product side, which ends in a requirements file the lint passes, read sentence against sentence, and taken in when the person says it is ready, as the page [docs/spec-author.md](docs/spec-author.md) states it |
 | the skill `merge` | the batch a session puts to a person on the product side, one question for each open proposal of a key, whose answers it writes into the requirements file, checks with the lint and takes in when the person says it is ready, as the page [docs/spec-merge.md](docs/spec-merge.md) states it |
+| the skill `spec` | how a builder or a reviewer reads the statements in force in `SPEC.md` and their history, cites one from a test by the tags of [docs/spec-proof.md](docs/spec-proof.md), sees what is proven and what a requirement's ids wait for, and tells its coordinator where the code and a statement disagree; it runs only verbs that write nothing |
 
 No agent or hook.
 
