@@ -102,6 +102,20 @@ def alone(line):
     return "".join(parts)
 
 
+def unstated(text, rows):
+    """The lines of a requirements file under `## Goals`, `## Non-goals`, `## Requirements` and
+    `## Qualities`, but a heading, a `Priority:` line and a blank one, that no row of the words
+    table holds as its line: a line the person's words do not give."""
+    written, found, inside = set(line for _w, line in rows), [], False
+    for line in text.split("\n"):
+        if line.startswith("## "):
+            inside = line[3:] in ("Goals", "Non-goals", "Requirements", "Qualities")
+        elif inside and line.strip() and not line.startswith(("### ", "Priority: ")):
+            if line not in written:
+                found.append(line)
+    return found
+
+
 class Holder(Temp):
     """A temp git checkout, the records holder, and runs of the tool in it."""
 
@@ -175,11 +189,17 @@ class TheWords(Holder):
                 self.assertIn(line, lines)
                 self.assertTrue(words)
 
-    def test_every_item_of_the_example_has_a_row(self):
-        written = set(line for _w, line in table("How an answer becomes a sentence"))
-        items = [ln for ln in read(FINAL).split("\n") if ln.startswith("- ")]
-        self.assertEqual(len(items), 13)
-        self.assertEqual([i for i in items if i not in written], [])
+    def test_every_line_of_the_examples_four_sections_has_a_row(self):
+        rows = table("How an answer becomes a sentence")
+        self.assertEqual(len(rows), 14)
+        self.assertEqual(unstated(read(FINAL), rows), [])
+
+    def test_a_story_line_put_back_is_a_line_with_no_row(self):
+        story = ("As a volunteer at the counter, I want each loan and return recorded, so that "
+                 "the list of tools that are in is right.")
+        text = read(FINAL).replace("Priority: must\n", "Priority: must\n" + story + "\n", 1)
+        self.assertIn(story, text)
+        self.assertEqual(unstated(text, table("How an answer becomes a sentence")), [story])
 
     def test_the_interview_asks_in_the_packets_order(self):
         steps = [ln for ln in section("The interview") if re.match(r"^\d\. ", ln)]

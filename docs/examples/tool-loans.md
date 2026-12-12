@@ -24,13 +24,12 @@ The neighbourhood tool library lends drills, ladders and saws from a shed. Volun
 
 ### R1: Lending and return
 Priority: must
-As a volunteer at the counter, I want each loan and return recorded as it happens, so that the list of tools that are in is always right.
 
 - R1.1: When a member borrows a tool, the app shall mark the tool as out.
 - R1.2: When a member borrows a tool, the app shall set the loan's due date 14 days after the day of the loan.
 - R1.3: When a volunteer records a tool's return, the app shall mark the tool as in.
 - R1.4: While a member has a loan past its due date, the app shall refuse that member a new loan.
-- R1.5: If the counter loses its network connection, then the app shall keep each loan and return on the counter's device and send them when the connection returns.
+- R1.5: If the counter loses its network connection, then the app shall let the volunteer record loans and returns and send them when the connection is back.
 
 ### R2: Reminders
 Priority: should
@@ -44,7 +43,7 @@ Priority: could
 
 ## Qualities
 
-- Q1: Lookup time. Scale: seconds from a member's search for a tool to the answer on screen. Meter: the app's log over one week. Must: 2 or less.
+- Q1: Lookup time. Scale: seconds from the check whether a tool is in to its answer. Meter: the app's log over one week. Must: 2 or less.
 
 ## Open questions
 

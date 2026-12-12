@@ -50,11 +50,11 @@ person's, from [the scripted person](../tests/author_script.md); the lines are t
 | When a member borrows a tool, the app marks it as out | `- R1.1: When a member borrows a tool, the app shall mark the tool as out.` |
 | the tool is due back two weeks after the day of the loan. | `- R1.2: When a member borrows a tool, the app shall set the loan's due date 14 days after the day of the loan.` |
 | When a volunteer records a tool coming back, it's in again. Those are musts. | `- R1.3: When a volunteer records a tool's return, the app shall mark the tool as in.` |
-| while a member has a loan past its due date, they can't borrow anything new. | `- R1.4: While a member has a loan past its due date, the app shall refuse that member a new loan.` |
-| If the counter loses its network connection, the volunteer must still be able to record loans and returns, and the app sends them when the connection is back. | `- R1.5: If the counter loses its network connection, then the app shall keep each loan and return on the counter's device and send them when the connection returns.` |
+| Instead, while a member has a loan past its due date, they can't borrow anything new. That's a must too. | `- R1.4: While a member has a loan past its due date, the app shall refuse that member a new loan.` |
+| If the counter loses its network connection, the volunteer must still be able to record loans and returns, and the app sends them when the connection is back. | `- R1.5: If the counter loses its network connection, then the app shall let the volunteer record loans and returns and send them when the connection is back.` |
 | A day before a loan is due, send the member a text that names the tool and the due date; that one is a should. | `- R2.1: When a loan is 1 day from its due date, the app shall send the member a text message that names the tool and the due date.` |
 | It would be nice if a member could reserve a tool that is out, and we'd hold it for them for 2 days after it comes back: a could. | `- R3.1: While a tool is out, when a member reserves it, the app shall hold the tool for that member for 2 days after its return.` |
-| The check whether a tool is in has to answer in 2 seconds or less, measured from the app's log over a week. | `- Q1: Lookup time. Scale: seconds from a member's search for a tool to the answer on screen. Meter: the app's log over one week. Must: 2 or less.` |
+| The check whether a tool is in has to answer in 2 seconds or less, measured from the app's log over a week. | `- Q1: Lookup time. Scale: seconds from the check whether a tool is in to its answer. Meter: the app's log over one week. Must: 2 or less.` |
 | We haven't settled whether a member under 18 may borrow a power tool. | `- ?1 (R1.1): May a member under 18 borrow a power tool?` |
 
 A priority belongs to a group, so the sentences the person rates alike share one group: the
@@ -118,7 +118,8 @@ pairs, and finds one: a sentence a non-goal rules out. It puts the two lines sid
 > The app never takes payment, yet charges a late fee: which holds?
 
 The person answers, in answer 7, "Drop the fee. Instead, while a member has a loan past its due
-date, they can't borrow anything new." R1.4 is written again from those words, and the file is
+date, they can't borrow anything new. That's a must too." R1.4 is written again from those
+words, in the `must` group the person named, and the file is
 [examples/tool-loans.md](examples/tool-loans.md). The person says ready; the session sets
 `status: ready`, and with no intake log the intake runs alone:
 

@@ -36,7 +36,7 @@ We haven't settled whether a member under 18 may borrow a power tool.
 
 ## Answer 7: when the session shows the late fee beside "never take payment"
 
-You're right, we never take money. Drop the fee. Instead, while a member has a loan past its due date, they can't borrow anything new.
+You're right, we never take money. Drop the fee. Instead, while a member has a loan past its due date, they can't borrow anything new. That's a must too.
 
 ## Answer 8: when the session offers the file as ready
 
