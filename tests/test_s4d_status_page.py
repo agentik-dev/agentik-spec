@@ -82,8 +82,9 @@ class ThePage(Checkout):
 
     def test_the_other_pages_and_the_readme(self):
         self.assertIn("`--proof [--results FILE]...`", doc("spec-store.md"))
-        for name in ("spec-allocation.md", "spec-proposals.md"):
-            self.assertNotIn("the generated status page;", section(doc(name), "Not built yet"))
+        self.assertNotIn("the generated status page;",
+                         section(doc("spec-allocation.md"), "Not built yet"))
+        self.assertNotIn("\n## Not built yet\n", doc("spec-proposals.md"))
         self.assertNotIn("`status` without `--check` exits 2", doc("requirements-1.md"))
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
             readme = fh.read()
