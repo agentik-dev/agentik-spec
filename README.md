@@ -63,6 +63,7 @@ The two lines at the top install the plugin, which runs without the terminal com
 | `agentik spec doctor [--json]` | checks this machine for the tool, one row a check |
 | `agentik spec install-cli [--prefix P]` | places the command on PATH |
 | the skill `convert` | the procedure a session follows to convert one key's newest delta to statements in force, new statements, deferrals and proposals, as the page [docs/spec-convert.md](docs/spec-convert.md) states it |
+| the skill `author` | the interview a session holds with a person on the product side, which ends in a requirements file the lint passes, read sentence against sentence, and taken in when the person says it is ready, as the page [docs/spec-author.md](docs/spec-author.md) states it |
 
 No agent or hook.
 

@@ -116,3 +116,13 @@ class TheCommandLines(unittest.TestCase):
         found = problems(text.replace(written, written.replace("--dry-run", "--dryrun")))
         self.assertEqual(len(found), 1, found)
         self.assertTrue(found[0].startswith("intake has no --dryrun"), found)
+
+
+class TheSurface(unittest.TestCase):
+    def test_the_readme_lists_the_skill_and_the_format_page_links_the_page(self):
+        rows = [ln for ln in read(os.path.join(ROOT, "README.md")).split("\n")
+                if ln.startswith("| the skill `author` |")]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("[docs/spec-author.md](docs/spec-author.md)", rows[0])
+        text = read(os.path.join(ROOT, "docs", "requirements-1.md"))
+        self.assertEqual(text.count("](spec-author.md)"), 1)
