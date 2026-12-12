@@ -3,6 +3,7 @@
     agentik-spec --help | --version | version | help [VERB]
     agentik-spec lint <file> [--history <log>] [--proposals <log>] [--json]
     agentik-spec intake <file> [--dry-run] [--json]
+    agentik-spec status [<key>] [--statements FILE]... [--json | --write]
     agentik-spec status --check [--json]
     agentik-spec allocation <key> <id>... (--to R/N.K)... (--choice R/N)... | --defer REASON
                  [--dry-run] [--json]
@@ -14,7 +15,7 @@
                  | --renumber N [--repo DIR]
     agentik-spec accept N [N ...] [--except N.K ...] --source S | --preview [--repo DIR]
     agentik-spec reject N --reason R [--repo DIR]
-    agentik-spec statements --json [--all] [--repo DIR]
+    agentik-spec statements --json [--all] [--proof [--results FILE]...] [--repo DIR]
     agentik-spec render [--check] [--repo DIR]
     agentik-spec trace [--milestone M | --lint [PATH]] [--results FILE...] [--repo DIR]
     agentik-spec milestone open M [--title T | --skeleton] [--repo DIR]
@@ -52,7 +53,7 @@ PLAIN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 VERBS = (
     ("lint", "Check a requirements file's form."),
     ("intake", "Take a ready revision of a requirements file in."),
-    ("status", "Show the revisions that wait for an intake."),
+    ("status", "Show each requirement's state, or the revisions that wait."),
     ("allocation", "Send requirement ids to statements, choices or a deferral."),
     ("raise", "Record a proposal to the product side against requirement ids."),
     ("propose", "Write a draft spec record, its lines given by --statement and --retires."),
@@ -120,14 +121,22 @@ DETAIL = {
         "cannot be read, or closes that cannot be appended.",
     ),
     "status": (
-        "usage: agentik spec status --check [--json]",
+        "usage: agentik spec status [<key>] [--statements FILE]... [--json | --write]",
+        "       agentik spec status --check [--json]",
         "",
-        "Prints one line for each requirements file of the records holder whose ready",
-        "revision is above the last one its intake log holds, with the intake command to",
-        "run, and one line for a file whose front matter or log cannot be read. It reads",
-        "each file's front matter and its log's last line alone, writes nothing and exits",
-        "0 whatever it finds; --json prints one agentik.spec.status-check/1 object. Without",
-        "--check it exits 2.",
+        "For <key>, or each key with an intake log in name order, gives each sentence and",
+        "quality the first state that applies: removed, held, question, diverged, owed,",
+        "deferred, suspect, contradicted, specified, proven; and the open questions, the",
+        "open proposals, each marked stale or not, and the closed ones. --statements FILE",
+        "is a repo's list as allocation --check reads it; with none, the checkout's own",
+        "store with its proof. It prints each key's STATUS.md; --json prints one",
+        "agentik.spec.status/1 object; --write writes requirements/<key>/STATUS.md whole",
+        "where its bytes differ, or nothing where a key is refused. Exit 0 whatever the",
+        "states. --check prints one line for each requirements file whose ready revision",
+        "is above the last its intake log holds, with the intake command to run, and one",
+        "line for a file whose front matter or log cannot be read; it reads each file's",
+        "front matter and its log's last line alone, writes nothing and exits 0; --json",
+        "prints one agentik.spec.status-check/1 object.",
     ),
     "allocation": (
         "usage: agentik spec allocation <key> <id>... (--to <repo>/<N.K>)...",
@@ -236,11 +245,15 @@ DETAIL = {
         "Exit 1: a refused draft.",
     ),
     "statements": (
-        "usage: agentik spec statements --json [--all] [--repo DIR]",
+        "usage: agentik spec statements --json [--all] [--proof [--results FILE]...]",
+        "                               [--repo DIR]",
         "",
         "Prints one agentik.spec.statements/1 object: the statements in force, by id;",
-        "--all adds each removed statement with what removed it and how. A checkout with",
-        "no spec store answers empty lists. It writes nothing; without --json it exits 2.",
+        "--all adds each removed statement with what removed it and how. --proof gives",
+        "each statement in force its proof: the word trace prints for it given the same",
+        "--results files, whether its record expects a proof, and its citing tests.",
+        "A checkout with no spec store answers empty lists. It writes nothing; without",
+        "--json it exits 2, and --results without --proof exits 2.",
     ),
     "render": (
         "usage: agentik spec render [--check] [--repo DIR]",
@@ -369,7 +382,8 @@ def describe_answer():
         "repo": "agentik-dev/agentik-spec", "plugin": "spec@agentik",
         "needs": [],
         "verbs": [{"name": name, "summary": summary, "top": False} for name, summary in VERBS],
-        "reads": [{"kind": "doctor", "name": "doctor", "argv": ["doctor", "--json"]}],
+        "reads": [{"kind": "doctor", "name": "doctor", "argv": ["doctor", "--json"]},
+                  {"kind": "status", "name": "revisions", "argv": ["status", "--check", "--json"]}],
     }
 
 

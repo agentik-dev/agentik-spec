@@ -221,29 +221,37 @@ def relative(line, base):
     return line[len(head):] if line.startswith(head) else line
 
 
+def tested(tests, base, failed=frozenset()):
+    """[(path, line, failed)] of `tests` by path and line, each path relative to `base` and
+    each place once; `failed` True for each test whose (path, line) is in `failed`."""
+    marked = {}
+    for test in tests:
+        place = (display(test.path, base), test.line)
+        marked[place] = marked.get(place, False) or (test.path, test.line) in failed
+    return [(path, line, marked[(path, line)]) for path, line in sorted(marked)]
+
+
 def places(tests, base, failed=frozenset()):
     """`path:line, :line, path:line` of `tests` by path and line, each path relative to
     `base` and written once; ` failed` after the place of each test whose (path,
     line) is in `failed`."""
-    marked, parts, last = {}, [], None
-    for test in tests:
-        place = (display(test.path, base), test.line)
-        marked[place] = marked.get(place, False) or (test.path, test.line) in failed
-    for path, line in sorted(marked):
+    parts, last = [], None
+    for path, line, bad in tested(tests, base, failed):
         parts.append((":%d" % line if path == last else "%s:%d" % (path, line))
-                     + (" failed" if marked[(path, line)] else ""))
+                     + (" failed" if bad else ""))
         last = path
     return ", ".join(parts)
 
 
-def statement_line(ident, links, base, states=None):
-    """`<id>   <state>   <places>` of the statement in force `ident`, from every link;
-    with `states` {(path, line): "passed" | "failed"} from `cucumber.outcomes`,
-    `contradicted` when a citing test that is not pending failed, else `proven` when one
-    passed, each failed test's place marked."""
+def proof_of(ident, links, states=None):
+    """(word, the citing tests, the failed {(path, line)}) of the statement in force
+    `ident`, from every link; with `states` {(path, line): "passed" | "failed"} from
+    `cucumber.outcomes`, `contradicted` when a citing test that is not pending failed,
+    else `proven` when one passed. The word is `uncited`, `pending`, `cited`,
+    `contradicted` or `proven`."""
     citing = [found for found in links if ident in found.cited]
     if not citing:
-        return "%s   uncited" % ident
+        return "uncited", [], set()
     failed = set()
     if all(found.tags.pending for found in citing):
         word = "pending"
@@ -256,8 +264,16 @@ def statement_line(ident, links, base, states=None):
                   if not found.tags.pending
                   and states.get((found.test.path, found.test.line)) == "failed"}
         word = "contradicted" if failed else "proven" if "passed" in read else "cited"
-    return "%s   %s   %s" % (ident, word, places([found.test for found in citing], base,
-                                                  failed))
+    return word, [found.test for found in citing], failed
+
+
+def statement_line(ident, links, base, states=None):
+    """`<id>   <state>   <places>` of the statement in force `ident`, from `proof_of`,
+    each failed test's place marked."""
+    word, tests, failed = proof_of(ident, links, states)
+    if not tests:
+        return "%s   %s" % (ident, word)
+    return "%s   %s   %s" % (ident, word, places(tests, base, failed))
 
 
 def live_lines(idents, state, links, base, states=None):
@@ -389,6 +405,29 @@ def fold(path):
         raise Refusal("trace: %s; `agentik spec render --check` lints the store" % exc)
 
 
+def outcomes_of(found, tests, results):
+    """(states, notes) of the result files `results` read against `tests` and the folders
+    of the `Settings` `found`, as `cucumber.outcomes` gives them; (None, None) with none."""
+    if not results:
+        return None, None
+    read = [path for folder, _ in found.folders if os.path.isdir(folder)
+            for path in gherkin.feature_paths(folder)]
+    return cucumber.outcomes(tests, [(given, cucumber.read(given)) for given in results], read)
+
+
+def proof_view(path, results):
+    """(state, links, states, notes, problems) of the store whose `SPEC.md` is `path`, its
+    tests read from its folders and `results` read as `trace --results` reads them."""
+    base = os.path.dirname(os.path.abspath(path))
+    found = settings(read_text(path), base)
+    state = fold(path)
+    numbers = accepted(state)
+    tests, problems = read_tests(found.folders)
+    links = [link(test, found.tags, state, numbers) for test in tests]
+    states, notes = outcomes_of(found, tests, results)
+    return state, links, states, notes, problems
+
+
 def cmd_trace(args, path, out, err):
     """The statements view of the store whose `SPEC.md` is `path`; see the module
     docstring."""
@@ -408,12 +447,7 @@ def cmd_trace(args, path, out, err):
     links = [link(test, found.tags, state, numbers) for test in tests]
     if target is not None:
         return lint(problems, links, found.tags, state, base, out, err)
-    states = notes = None
-    if results:
-        read = [path for folder, _ in found.folders if os.path.isdir(folder)
-                for path in gherkin.feature_paths(folder)]
-        states, notes = cucumber.outcomes(tests, [(given, cucumber.read(given))
-                                                  for given in results], read)
+    states, notes = outcomes_of(found, tests, results)
     for problem in problems:
         err.write(relative(problem, base) + "\n")
     for note in notes or ():

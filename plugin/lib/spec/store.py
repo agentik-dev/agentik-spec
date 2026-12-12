@@ -1261,15 +1261,27 @@ def cmd_render(store, opts, out, err):
 # statements
 
 
-def statements_answer(store, every):
-    """The `agentik.spec.statements/1` object of the store; empty lists where none."""
+def statements_answer(store, every, proof=None, err=None):
+    """The `agentik.spec.statements/1` object of the store; empty lists where none. With
+    `proof`, a list of result files, each statement gains `proof` (its word as `trace`
+    prints it given those files, whether its record expects a proof, and its citing tests)
+    and the object `results`, the count of files read; `trace`'s notes and problems go to
+    `err`."""
     repo = repo_name(store)
     answer = {"schema": SCHEMA, "ok": True, "tool": "spec", "repo": repo, "statements": []}
     if every:
         answer["removed"] = []
     if not store.exists():
+        if proof is not None:
+            from . import cucumber
+            for given in proof:
+                _traced(cucumber.read, given)
+            answer["results"] = len(proof)
         return answer
     state = state_of(store, "statements")
+    proved = None
+    if proof is not None:
+        proved = _proof_view(store, proof, err)
 
     def removed_by(record, ident, kind):
         ops = [op for op in record.operations if op.adds == ident]
@@ -1281,6 +1293,8 @@ def statements_answer(store, every):
             "repo": repo, "id": ident, "text": sentence, "record": number, "area": area,
             "adr": record.adr, "rewords": removed_by(record, ident, "rewords"),
             "replaces": removed_by(record, ident, "replaces")})
+        if proved is not None:
+            answer["statements"][-1]["proof"] = proved(ident, record)
     if every:
         added = {}
         for number in state.records:
@@ -1295,7 +1309,40 @@ def statements_answer(store, every):
                 "repo": repo, "id": ident, "text": sentence, "record": owner,
                 "area": record.area if record else None, "adr": record.adr if record else None,
                 "by": {"record": number, "kind": kind, "statement": by}})
+    if proof is not None:
+        answer["results"] = len(proof)
     return answer
+
+
+def _traced(function, *args):
+    """`function(*args)`, a refusal of `trace`'s read in the words `trace` gives it, under
+    this verb's name."""
+    try:
+        return function(*args)
+    except Refusal as exc:
+        message = exc.message
+        if message.startswith("trace: "):
+            message = "statements: " + message[len("trace: "):]
+        raise Refusal(message, exc.code, exc.exit)
+
+
+def _proof_view(store, results, err):
+    """The function from a statement in force and its record to its `proof` object, read
+    with `trace`'s own functions."""
+    from . import trace
+    _state, links, states, notes, problems = _traced(trace.proof_view, store.view, results)
+    if err is not None:
+        for problem in problems:
+            reqlint.write(err, trace.relative(problem, store.top) + "\n")
+        for note in notes or ():
+            reqlint.write(err, "statements: %s\n" % note)
+
+    def proved(ident, record):
+        word, tests, failed = trace.proof_of(ident, links, states)
+        return {"state": word, "expected": record.proof != "none",
+                "tests": [{"path": path, "line": line, "failed": bad}
+                          for path, line, bad in trace.tested(tests, store.top, failed)]}
+    return proved
 
 
 def _safe_key(ident):
@@ -1306,8 +1353,12 @@ def cmd_statements(store, opts, out, err):
     if not opts["json"]:
         raise Refusal("statements: prints one JSON object alone; run `agentik spec statements "
                       "--json`")
-    reqlint.write(out, json.dumps(statements_answer(store, opts["all"]), ensure_ascii=True)
-                  + "\n")
+    if opts["results"] and not opts["proof"]:
+        raise Refusal("statements: --results reads with --proof; agentik spec statements "
+                      "--help")
+    proof = list(opts["results"]) if opts["proof"] else None
+    reqlint.write(out, json.dumps(statements_answer(store, opts["all"], proof, err),
+                                  ensure_ascii=True) + "\n")
     return 0
 
 
@@ -1316,14 +1367,15 @@ def cmd_statements(store, opts, out, err):
 
 # The options a verb takes any number of times, each value kept in order in a list.
 REPEATED = {"propose": {"--statement": "statements", "--retires": "retires"},
-            "accept": {"--except": "excepted"}}
+            "accept": {"--except": "excepted"}, "statements": {"--results": "results"}}
 OPTIONS = {
     "propose": ({"--title": "title", "--area": "area", "--adr": "adr",
                  "--renumber": "renumber", "--repo": "repo"}, {}, False),
     "accept": ({"--source": "source", "--repo": "repo"}, {"--preview": "preview"}, True),
     "reject": ({"--reason": "reason", "--repo": "repo"}, {}, True),
     "render": ({"--repo": "repo"}, {"--check": "check"}, False),
-    "statements": ({"--repo": "repo"}, {"--json": "json", "--all": "all"}, False),
+    "statements": ({"--repo": "repo"}, {"--json": "json", "--all": "all", "--proof": "proof"},
+                   False),
     "adopt": ({"--repo": "repo"}, {"--preview": "preview"}, "file"),
 }
 
