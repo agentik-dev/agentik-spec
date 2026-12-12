@@ -36,7 +36,7 @@ DISAGREE = ("stop that part of the work and tell your coordinator: the statement
 PROVEN = "What is proven, and what a requirement waits for"
 LINT = ("`agentik spec trace --lint` checks each tag in the forms above, under the names the "
         "store's front matter sets, one `path:line: sentence` a problem, exit 1 on a problem: a "
-        "tag that cites no statement is one. A tag in any other form, such as `@Spec-2.1`, "
+        "tag that cites no statement is one. A tag under any other name, such as `@Spec-2.1`, "
         "`@spec2.1`, a bare `@R1.2` or `@spec-2.1` where `SPEC.md` renames the tag, is passed "
         "over in silence, so the lint's silence does not show that a citation is read: after you "
         "write a tag, run `agentik spec trace` and see the test's `path:line` under the "
