@@ -104,13 +104,15 @@ def alone(line):
 
 
 def unstated(text, rows):
-    """The lines of a requirements file under `## Goals`, `## Non-goals`, `## Requirements` and
-    `## Qualities`, but a heading, a `Priority:` line and a blank one, that no row of the words
-    table holds as its line: a line the person's words do not give."""
+    """The lines of a requirements file under `## Goals`, `## Non-goals`, `## Requirements`,
+    `## Qualities`, `## Open questions` and `## Removed`, but a heading, a `Priority:` line and a
+    blank one, that no row of the words table holds as its line: a line the person's words do
+    not give."""
     written, found, inside = set(line for _w, line in rows), [], False
     for line in text.split("\n"):
         if line.startswith("## "):
-            inside = line[3:] in ("Goals", "Non-goals", "Requirements", "Qualities")
+            inside = line[3:] in ("Goals", "Non-goals", "Requirements", "Qualities",
+                                  "Open questions", "Removed")
         elif inside and line.strip() and not line.startswith(("### ", "Priority: ")):
             if line not in written:
                 found.append(line)
@@ -190,7 +192,7 @@ class TheWords(Holder):
                 self.assertIn(line, lines)
                 self.assertTrue(words)
 
-    def test_every_line_of_the_examples_four_sections_has_a_row(self):
+    def test_every_line_of_the_examples_sections_has_a_row(self):
         rows = table("How an answer becomes a sentence")
         self.assertEqual(len(rows), 14)
         self.assertEqual(unstated(read(FINAL), rows), [])
@@ -201,6 +203,15 @@ class TheWords(Holder):
         text = read(FINAL).replace("Priority: must\n", "Priority: must\n" + story + "\n", 1)
         self.assertIn(story, text)
         self.assertEqual(unstated(text, table("How an answer becomes a sentence")), [story])
+
+    def test_an_open_question_or_a_removed_line_put_in_is_a_line_with_no_row(self):
+        rows = table("How an answer becomes a sentence")
+        question = "- ?2 (R1.1): May a member lend a borrowed tool to a neighbour?"
+        removed = "- R3.1: Reservations are left out."
+        text = read(FINAL)
+        self.assertIn("\n## Open questions\n", text)
+        self.assertEqual(unstated(text + question + "\n", rows), [question])
+        self.assertEqual(unstated(text + "\n## Removed\n\n" + removed + "\n", rows), [removed])
 
     def test_the_interview_asks_in_the_packets_order(self):
         steps = [ln for ln in section("The interview") if re.match(r"^\d\. ", ln)]
