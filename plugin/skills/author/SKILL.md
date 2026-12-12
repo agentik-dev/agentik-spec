@@ -39,8 +39,11 @@ answers.
 ## The file
 
 The file is `requirements/<key>.md` at the top of the records holder: the git checkout that holds
-the product's working records, usually the checkout you work in. A new file takes this form, with
-only the sections the answers fill (`Problem` and `Requirements` are required):
+the product's working records, usually the checkout you work in. Below, `<file>` is the file's
+path, `requirements/<key>.md` until step 3 names another; `<log>` is its intake log and
+`<proposals>` its proposals log, `<key>/intake.jsonl` and `<key>/proposals.jsonl` in the folder
+that holds `<file>`. A new file takes this form, with only the sections the answers fill
+(`Problem` and `Requirements` are required):
 
 ```
 ---
@@ -95,9 +98,9 @@ with clauses in this order: `Where <feature>,` then `While <state>,` then one of
 
 ## The steps
 
-1. **Find the file.** Ask the area and its key. Where `requirements/<key>.md` exists, read it
-   and ask whether the person wants it changed; edit it only on their yes, keep its
-   `revision:` line as it stands, and set `status: draft` while you work.
+1. **Find the file.** Ask the area and its key. Where `<file>` exists, read it and ask whether
+   the person wants it changed; edit it only on their yes, keep its `revision:` line as it
+   stands, and set `status: draft` while you work.
 2. **Interview**, in this order: the area and its key, and the problem it solves; who uses it
    and what they want from it (the goals, each with a number); what it must not become (the
    non-goals); then, for each thing a user does, what the product does in answer, and how much
@@ -105,18 +108,18 @@ with clauses in this order: `Where <feature>,` then `While <state>,` then one of
    failure); what is still unknown (the open questions). Write each answer down in the person's
    words first, then turn it into lines of the file, and show each line beside the words it
    came from.
-3. **Write and check.** Write the file, then run the lint. Where the key has no intake log, it
-   is `agentik spec lint requirements/<key>.md`. Where it has one,
-   `requirements/<key>/intake.jsonl`, run from the first write on
-   `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl`, or,
-   where `requirements/<key>/proposals.jsonl` exists too,
-   `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl --proposals requirements/<key>/proposals.jsonl`,
-   so an id dropped with no removed line is refused while the person is still there. The last line reads `reqlint: requirements/<key>.md: ok, ...` where it passes; each other
-   line is a finding with its line number. Fix the form yourself and run the lint again, until
-   it passes; ask the person only where a fix would change the meaning. After the first write,
-   run `agentik spec intake requirements/<key>.md --dry-run` once: it writes nothing, and
-   `the status is draft` means the file is in its place; an exit 2 that names another path
-   means the file belongs there: move it and run the lint again.
+3. **Write and check.** Write the file at `<file>`, then run the lint, `agentik spec lint <file>`.
+   Where the key has `<log>`, run from the first write on `agentik spec lint <file> --history <log>`,
+   or `agentik spec lint <file> --history <log> --proposals <proposals>` where `<proposals>`
+   exists too, so an id dropped with no removed line is refused while the person is still there.
+   The last line reads `reqlint: <file>: ok, ...` where it passes; each other line is a finding
+   with its line number. Fix the form yourself and run the lint again until it passes; ask the
+   person only where a fix would change the meaning. Then run
+   `agentik spec intake <file> --dry-run` once: it writes nothing, and `the status is draft`
+   means the file is in its place. Where it exits 2 and names another path, the file belongs
+   there, in another checkout: move it there, and from then on that path is `<file>` in every
+   command, with `<log>` and `<proposals>` beside it under `<key>/`; where a file is there
+   already, go back to step 1 with it. Run the lint again.
 4. **Read the sentences against each other**, before you offer the file as ready. Read every
    sentence and quality against every other, and against the goals and the non-goals, for six
    kinds: the same trigger with responses that cannot both hold; two limits on one quantity that
@@ -128,12 +131,12 @@ with clauses in this order: `Where <feature>,` then `While <state>,` then one of
    or that you found nothing.
 5. **Offer the file as ready.** Ask the person whether the file is ready. Where they say no,
    go back to the step they name. Where they say ready, set `status: ready`. A new key keeps
-   `revision: 1`; a key taken in before takes the revision one above its highest frozen copy
-   `requirements/<key>/<n>.md`.
-6. **Take it in.** Run step 3's lint once more, and fix what it refuses with the person. Then run `agentik spec intake requirements/<key>.md`. It prints
-   one line for each class of change (`added`, `reworded`, `removed`, ...), then
-   `intake: <key> revision <n> taken in (last <m>): requirements/<key>/<n>.md`. An exit 1 names
-   what it refused: mend it and run it again.
+   `revision: 1`; a key taken in before takes the revision one above its highest frozen copy,
+   `<key>/<n>.md` beside `<file>`.
+6. **Take it in.** Run step 3's lint once more, and fix what it refuses with the person. Then
+   run `agentik spec intake <file>`. It prints one line for each class of change (`added`,
+   `reworded`, `removed`, ...), then `intake: <key> revision <n> taken in (last <m>): <copy>`.
+   An exit 1 names what it refused: mend it and run it again.
 7. **Tell the person** what the intake printed, that it wrote the frozen copy and the intake
    log and commits nothing, so the live file and both are theirs to commit, and that turning the
    file into the product's behaviour statements is the execution side's work.

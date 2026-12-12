@@ -80,7 +80,7 @@ class TheText(unittest.TestCase):
     def test_ready_is_set_on_the_persons_word_and_the_intake_follows_it(self):
         text = flat(SKILL)
         ready = text.index("Where they say ready, set `status: ready`.")
-        self.assertLess(ready, text.index("Then run `agentik spec intake requirements/<key>.md`."))
+        self.assertLess(ready, text.index("Then run `agentik spec intake <file>`."))
         self.assertLess(text.index("Read every sentence and quality against every other"), ready)
 
     def test_the_skill_names_the_two_pages_and_the_six_kinds(self):
@@ -114,7 +114,7 @@ class TheCommandLines(unittest.TestCase):
 
     def test_a_made_up_option_on_a_line_of_the_skill_fails_the_check(self):
         text = read(SKILL)
-        written = "`agentik spec intake requirements/<key>.md --dry-run`"
+        written = "`agentik spec intake <file> --dry-run`"
         self.assertEqual(text.count(written), 1)
         found = problems(text.replace(written, written.replace("--dry-run", "--dryrun")))
         self.assertEqual(len(found), 1, found)
@@ -155,8 +155,8 @@ def removed_form(path=SKILL):
 
 
 class AChangedFile(Holder):
-    LINT = ("agentik spec lint requirements/<key>.md --history "
-            "requirements/<key>/intake.jsonl")
+    LINT = "agentik spec lint <file> --history <log>"
+    NAMES = dict(file="requirements/tool-loans.md", log="requirements/tool-loans/intake.jsonl")
 
     def test_a_dropped_sentence_is_refused_at_step_3_and_its_removed_line_passes(self):
         self.assertIn(self.LINT, spans())
@@ -168,7 +168,7 @@ class AChangedFile(Holder):
         second = (first.replace(dropped + "\n", "", 1).replace("\nrevision: 1\n", "\nrevision: 2\n", 1)
                   .replace("\nstatus: ready\n", "\nstatus: draft\n", 1))
         self.place(second)
-        p = self.tool(*run_form(self.LINT, key="tool-loans"))
+        p = self.tool(*run_form(self.LINT, **self.NAMES))
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertIn(b"history-missing: R1.5", p.stdout)
         form_id, form_text = removed_form()
@@ -176,10 +176,58 @@ class AChangedFile(Holder):
         self.assertEqual(form_text[0] + form_text[-1], "<>")
         third = second + "\n## Removed\n\n" + line + "\n"
         self.place(third)
-        p = self.tool(*run_form(self.LINT, key="tool-loans"))
+        p = self.tool(*run_form(self.LINT, **self.NAMES))
         self.assertEqual(p.returncode, 0, p.stdout)
         self.place(third.replace("\nstatus: draft\n", "\nstatus: ready\n", 1))
         p = self.tool("intake", "requirements/tool-loans.md")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn(b"removed: R1.5\n", p.stdout)
         self.assertIn(b"intake: tool-loans revision 2 taken in (last 1)", p.stdout)
+
+
+class AFileInAnotherCheckout(Holder):
+    """The checkout's records setting names a folder of a second checkout, the records holder."""
+
+    def setUp(self):
+        Holder.setUp(self)
+        self.hq = os.path.join(self.tmp, "hq")
+        os.makedirs(os.path.join(self.hq, "repos", "tool-library"))
+        subprocess.run(["git", "-C", self.hq, "init", "-q"], env=self.env, check=True,
+                       stdin=subprocess.DEVNULL, timeout=30)
+        subprocess.run(["git", "-C", self.repo, "config", "--local", "agentik.records",
+                        os.path.join(self.hq, "repos", "tool-library")], env=self.env,
+                       check=True, stdin=subprocess.DEVNULL, timeout=30)
+
+    def test_the_dry_run_names_the_holders_path_and_every_later_command_takes_it(self):
+        text = flat(SKILL)
+        self.assertIn("from then on that path is `<file>` in every command, with `<log>` and "
+                      "`<proposals>` beside it under `<key>/`", text)
+        written = spans()
+        for span in ("agentik spec intake <file> --dry-run", "agentik spec lint <file>",
+                     "agentik spec intake <file>", "agentik spec lint <file> --history <log>"):
+            self.assertIn(span, written)
+        held = os.path.join(self.hq, "requirements", "tool-loans.md")
+        self.place(read(FINAL))
+        p = self.tool(*run_form("agentik spec intake <file> --dry-run",
+                                file="requirements/tool-loans.md"))
+        self.assertEqual(p.returncode, 2)
+        self.assertIn(("is %s" % held).encode(), p.stderr)
+        os.remove(os.path.join(self.repo, "requirements", "tool-loans.md"))
+        self.write(held, read(FINAL))
+        names = dict(file=held, log=os.path.join(self.hq, "requirements", "tool-loans",
+                                                 "intake.jsonl"))
+        self.assertEqual(self.tool(*run_form("agentik spec lint <file>", **names)).returncode, 0)
+        p = self.tool(*run_form("agentik spec intake <file> --dry-run", **names))
+        self.assertEqual(p.returncode, 1)
+        self.assertIn(b"the status is draft", p.stdout)
+        self.write(held, read(FINAL).replace("\nstatus: draft\n", "\nstatus: ready\n", 1))
+        p = self.tool(*run_form("agentik spec intake <file>", **names))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.hq, "requirements", "tool-loans",
+                                                    "1.md")))
+        p = self.tool(*run_form("agentik spec lint <file> --history <log>", **names))
+        self.assertEqual(p.returncode, 0, p.stdout)
+        for argv in (["lint", "requirements/tool-loans.md"],
+                     ["intake", "requirements/tool-loans.md", "--dry-run"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.tool(*argv).returncode, 2)

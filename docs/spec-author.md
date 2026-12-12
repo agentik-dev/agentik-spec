@@ -31,7 +31,9 @@ write the session runs `agentik spec lint requirements/<key>.md` until it passes
 form itself and asking the person only where a fix would change the meaning. Once the file is
 written, `agentik spec intake requirements/<key>.md --dry-run` shows the place is right: it
 refuses the draft with `the status is draft` and writes nothing; where the file is elsewhere it
-exits 2 and names the path the file belongs at. A file that exists is edited only on the
+exits 2 and names the path the file belongs at, in the checkout the records setting names. The
+file moves there, and every later command takes that path in place of `requirements/<key>.md`,
+with the intake log and the proposals log beside it under `<key>/`. A file that exists is edited only on the
 person's word, and its revision number stays as it is until the person marks it ready.
 
 Where the key has an intake log, the lint reads it from the first write on,
