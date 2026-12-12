@@ -211,6 +211,23 @@ class Refusals(Repo):
         self.assertIn("needs a value and the next word is `--json`",
                       self.one_line(["--check", "--repo", "--json"]))
 
+    def test_an_empty_dir_in_both_spellings_and_both_forms(self):
+        """`--repo=` and `--repo ''` are refused in the words of no value, from inside a
+        checkout and from a folder in none."""
+        self.desk()
+        words = self.stores(["--repo"])
+        self.assertEqual(words, "--repo needs a value; agentik spec status --help\n")
+        for cwd in (self.repo, self.away):
+            for form in ([], ["--check"]):
+                for js in ([], ["--json"]):
+                    for empty in (["--repo", ""], ["--repo="]):
+                        argv = form + js + empty
+                        with self.subTest(argv=argv, cwd=cwd):
+                            self.assertEqual(self.one_line(argv, cwd=cwd), words)
+        page = " ".join(doc("spec-status.md").split())
+        self.assertIn("(`--repo=` or `--repo ''`), in their words for no value (`--repo needs a "
+                      "value`)", page)
+
     def test_check_beside_repo_is_allowed_and_beside_a_key_is_not(self):
         self.desk()
         for argv in (["--check", "loans", "--repo", self.repo],

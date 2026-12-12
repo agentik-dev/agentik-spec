@@ -184,16 +184,19 @@ def scan(start, strict=False):
 
 def repo_value(argv, i, word, repo):
     """(DIR, next index) of `--repo` at `argv[i]`, in either form, as the store's verbs read
-    it; a Refusal where it is given twice or has no value. Both forms of `status` parse it
-    here."""
+    it; a Refusal where it is given twice or has no value, an empty one among them, so that no
+    form with `--repo` reads the working folder. Both forms of `status` parse it here."""
     from .allocation import _value
     if repo is not None:
         raise Refusal("%s is given twice; agentik spec status --help" % REPO)
     try:
-        return _value(argv, i, word, REPO)
+        value, i = _value(argv, i, word, REPO)
     except Refusal as exc:
         raise Refusal(exc.message.replace("agentik spec allocation --help",
                                           "agentik spec status --help"))
+    if value == "":
+        raise Refusal("%s needs a value; agentik spec status --help" % REPO)
+    return value, i
 
 
 def start_of(repo):

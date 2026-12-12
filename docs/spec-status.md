@@ -31,10 +31,11 @@ not know (``no option `X` ``); `--statements` with no value, in the words `alloc
 has; `--statements -` twice (`--statements - reads standard input once, and it is given
 twice`); in the `--check` form any other word (``status takes no word `X` ``, or `status takes
 no such word` where the word is not plain); in either form `--repo` given twice (`--repo is
-given twice`) or with no value, in the words the store's verbs have, and a `DIR` that is no
-folder (`<DIR> is no folder`) or in no git checkout (`<DIR> is in no git checkout, so it has no
-records holder`). A key with no intake log is ``key `<key>` has no
-intake log <path>``, and a working checkout's own store that its reader refuses, where no
+given twice`) or with no value, in the words the store's verbs have, or with an empty one
+(`--repo=` or `--repo ''`), in their words for no value (`--repo needs a value`), and a `DIR`
+that is no folder (`<DIR> is no folder`) or in no git checkout (`<DIR> is in no git checkout,
+so it has no records holder`). A key with no intake log is ``key `<key>` has no intake log
+<path>``, and a working checkout's own store that its reader refuses, where no
 `--statements` is given, is `the working checkout's spec store cannot be read: <why>`.
 
 ## The inputs
