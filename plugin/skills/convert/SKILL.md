@@ -12,6 +12,15 @@ proposal. Work in the git checkout that holds the spec store, on its main branch
 `docs/spec-convert.md` in the tool's repository states this procedure for a person, with a worked
 example.
 
+An area whose statements are in more than one code repo of one records holder is converted from
+the checkout of one of them, each other one named with `--repo DIR`, its checkout. Before step 1,
+and for a repo again after each `accept` in it, as a list is its store as it stood, write one
+list a repo, the working one too, to a folder outside every checkout, so that none gains an
+untracked file: `agentik spec statements --json --all --proof --repo DIR > FILE`. With `--proof`,
+`STATUS.md` gives each statement the proof a run in its own repo gives; without it, `not read`.
+Give every list, `--statements FILE` once a repo, to each `status <key>` and `allocation --check`:
+a repo with no list is `unread: <repo>/<N.K>, no list of <repo> given`, and `--write` refuses.
+
 The ids: `R1.1` is sentence 1 of requirement group `R1` of the requirements file, `Q1` a quality,
 `G1` a goal and `N1` a non-goal; `?1` is an open question of the file; `P1` is a proposal of the
 key's proposals log; `1.1` is statement 1 of spec record 1, written `<repo>/1.1` in a line, where
@@ -39,7 +48,8 @@ key's proposals log; `1.1` is statement 1 of spec record 1, written `<repo>/1.1`
    and run neither `propose` nor `accept`. Read the id's sentence and its group's `Priority:` line
    in the frozen copy `requirements/<key>/<n>.md`, where `<n>` is the revision that
    `status <key>` names in its heading, and the statements in force with
-   `agentik spec statements --json`. Then one of four:
+   `agentik spec statements --json`, and of each other repo of the area with
+   `agentik spec statements --json --repo DIR`. Then one of four:
    - Statements in force already do it, with a keyword no weaker than the id's priority:
      `agentik spec allocation <key> <id> --to <repo>/<N.K>`, one `--to` a statement.
    - New or reworded statements are needed: note them for step 3.
@@ -74,16 +84,18 @@ key's proposals log; `1.1` is statement 1 of spec record 1, written `<repo>/1.1`
    `agentik spec allocation <key> <id> --to <repo>/<N.K>`. These lines read `suspect` in `status`
    until `accept`. Where `accept` refuses with `spec record N: one number names ...`, a merge
    brought in a record of the draft's number: run `agentik spec propose --renumber N`, then
-   write the draft's lines again with its new number.
+   write the draft's lines again with its new number. A record of another repo of the area takes
+   `--repo DIR`: `agentik spec propose --repo DIR --title "<title>" --area <area> --statement
+   "<sentence>"`, and `agentik spec propose --renumber N --repo DIR`.
 4. **A choice of mechanism.** A real one, costly to undo, met on the way is drafted as an ADR
    with `agentik decisions propose` (its `--help` gives the form); then stop, leave the lines of
    step 3 as they are, and say so in your report with the draft for the owner. A reversible one
    you decide, and say in the record's statements.
-5. **Check.** Run `agentik spec allocation --check <key>`. Each finding is one line
-   (`docs/spec-allocation.md`, "The check"); clear each one by step 2 or 3, but
+5. **Check.** Run `agentik spec allocation --check <key>`, every list given. Each finding is one
+   line (`docs/spec-allocation.md`, "The check"); clear each one by step 2 or 3, but
    `allocation: <key>: <id>: not in force: <repo>/<N.K>, not in <repo>'s list` for a statement of
-   your draft, which accept clears. The check exits 1 while that finding stands; that exit is
-   expected at this step alone. The last line counts the ids:
+   your draft, in whichever repo, which accept clears. The check exits 1 while that finding
+   stands; that exit is expected at this step alone. The last line counts the ids:
    `allocation: <key> revision <n>: <a> allocated, ..., <o> owed`.
 6. **Accept.** Run `agentik spec accept N --preview`: it prints the batch and the diff of
    `SPEC.md`, writes nothing, and ends on stderr with `accept: allocation: ...`. The session that
@@ -101,9 +113,13 @@ key's proposals log; `1.1` is statement 1 of spec record 1, written `<repo>/1.1`
      `agentik spec allocation <key> <id> --to <repo>/<N.K>`.
    - `not checked: <why>`: run the check of the next step and read its exit 2.
    Where `accept --except` left a statement in a new draft, write its ids' lines again when that
-   draft is accepted. Then run `agentik spec allocation --check` with no key: it must give no
-   finding of this key, and none that your record caused in another.
-7. **Report.** Run `agentik spec status <key> --write`; it prints
+   draft is accepted. In another repo of the area: `agentik spec accept N --preview --repo DIR`
+   and `agentik spec accept N --source "<...>" --repo DIR`; each accept's line reads the store of
+   its repo alone and names no statement of another. Then run `agentik spec allocation --check`
+   with no key, every list given and each made after its repo's accept, as one made before reads
+   its statements `not in force`: it must give no finding of this key, and none that your record
+   caused in another.
+7. **Report.** Run `agentik spec status <key> --write`, every list given; it prints
    `status: wrote requirements/<key>/STATUS.md` or `... is current`. Report: the ids converted
    (to statements in force or new ones), deferred and sent back (with each `P<n>`), the ids passed
    over, each ADR draft, and the statements the check lists as `unallocated:`.
