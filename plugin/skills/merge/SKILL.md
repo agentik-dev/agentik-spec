@@ -38,21 +38,23 @@ here.
 
 ## How you ask
 
-Put every open proposal in one batch, never one at a time. Before you put a block to the
-person (the batch, the second batch that asks for words, the question of the group, the file's
-difference, the question on ready and the report), render it once through the `respeak` skill
-(`respeak:respeak` in a session's list of skills), with the reader named as the product side (its
-audience profile `product`). Where that skill is not installed, say so once, to the person at
-the head of the first block, and write every block yourself: short plain sentences, the person's own words for their product, no id without its
+Put every open proposal in one batch, never one at a time. Before you put a block to the person
+(the batch, the second batch that asks for words, the question of the group, the file's
+difference, the question on ready and the report, and anything else you tell or ask the person,
+such as that a key has no open proposal, a warning of the lint, a question on a fix and what the
+intake refused), render it once through the `respeak` skill (`respeak:respeak` in a session's list
+of skills), with the reader named as the product side (its audience profile `product`). Where that
+skill is not installed, say so once, to the person at the head of the first block, and write every
+block yourself: short plain sentences, the person's own words for their product, no id without its
 sentence.
 
 Ask through `AskUserQuestion`: one question a proposal, its choices as the options, the
-recommended one first and marked as recommended. It takes at most four questions a call: pass
-the calls back to back in one turn. Where the session has no `AskUserQuestion`, print the batch
-as a numbered list and stop for the answers: each question numbered, its parts in step 2's
-order, its choices lettered `a.`, `b.`, `c.`, the recommended one first and marked
-`(recommended)` with its reason. A result
-that holds no answer, as one that ran out of time, is no answer: the proposal stays open.
+recommended one first and marked as recommended. It takes at most four questions a call: pass the
+calls back to back in one turn. Where the session has no `AskUserQuestion`, print the batch as a
+numbered list and stop for the answers: each question numbered, its parts in step 2's order, its
+choices lettered `a.`, `b.`, `c.`, the recommended one first and marked `(recommended)` with its
+reason. A result that holds no answer, as one that ran out of time, is no answer: the proposal
+stays open.
 
 ## The steps
 

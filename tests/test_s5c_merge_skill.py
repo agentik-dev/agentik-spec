@@ -43,7 +43,9 @@ NO_RENDER = ("Where that skill is not installed, say so once, to the person at t
              "sentence.")
 EVERY = ("Before you put a block to the person (the batch, the second batch that asks for words, "
          "the question of the group, the file's difference, the question on ready and the "
-         "report), ")
+         "report, " + "and anything else you tell or ask the person, such as that a key has no "
+         "open proposal, a warning of the lint, a question on a fix and what the intake "
+         "refused), ")
 STEP_8 = ("owed means the builders of the product have still to say how the product meets it",
           "the frozen copy, this revision's file kept as it is now for the product's builders to "
           "read,", "the logs, the list of the revisions taken in and the list of the proposals "
@@ -116,13 +118,25 @@ class TheText(unittest.TestCase):
         text = flat()
         self.assertTrue(rendered(text))
         self.assertFalse(rendered(text.replace(EVERY, "Before you put the batch to the person, ")))
+        rest = ("and anything else you tell or ask the person, such as that a key has no open "
+                "proposal, a warning of the lint, a question on a fix and what the intake "
+                "refused)")
+        self.assertEqual(text.count(rest), 1)
+        self.assertFalse(rendered(text.replace("report, " + rest, "report)")))
         for words in STEP_8:
             with self.subTest(words=words[:40]):
                 self.assertEqual(text.count(words), 1)
         page = flat(PAGE)
-        self.assertIn("Each block the session puts to the person (the batch, a second batch", page)
-        self.assertIn("the question on ready and the report) goes once through the suite's "
-                      "plain-language skill", page)
+        self.assertIn("Each block the session puts to the person (the batch, a second batch that "
+                      "asks for the words a choice needs, the question of the group a new "
+                      "sentence goes in, the file's difference, the question on ready and the "
+                      "report, and anything else", page)
+        self.assertIn("and anything else the session tells or asks the person, such as that a key "
+                      "has no open proposal, a warning of the lint, a question on a fix and what "
+                      "the intake refused) goes once through the suite's plain-language skill",
+                      page)
+        self.assertIn("the session says so once, to the person at the head of the first block, and "
+                      "writes every block itself", page)
 
     def test_ready_comes_after_the_check_and_the_intake_after_ready(self):
         text = flat()
