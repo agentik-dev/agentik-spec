@@ -3,8 +3,11 @@ five prohibitions, and every command line of the skill and of docs/spec-convert.
 the usage lines of the tool's `cli.py`.
 
 A command is `agentik spec <verb>` or `agentik-spec <verb>`; its options are the `--option`
-words after the verb, up to the end of its code span or its line, or the next command. A code
-span that breaks a line is read as one line. A text is split on `\\n` alone.
+words after the verb, up to the end of its code span or its line, or the next command. A command
+is also the bare form: a code span, or a line of a fenced block (after its `$ `, where it has
+one), that opens with a verb of the tool followed by an option, as `accept --except`; its options
+are the `--option` words of the span or the line. A code span that breaks a line is read as one
+line. A text is split on `\\n` alone.
 """
 
 import os
@@ -29,6 +32,8 @@ NEVER = ("Never edit the live requirements file",
          "Never accept an ADR draft")
 COMMAND = re.compile(r"(?<![\w-])agentik(?: |-)spec ([a-z][a-z-]*)")
 OPTION = re.compile(r"(?<![\w-])--[a-z][a-z-]*")
+BARE = re.compile(r"([a-z][a-z-]*) (?=--[a-z])")
+SPAN = re.compile(r"`([^`]*)`")
 CITED = re.compile(r"`docs/([a-z0-9-]+\.md)`, \"([^\"]+)\"")
 
 
@@ -60,6 +65,15 @@ def parse(line, whole=False):
     return found
 
 
+def bare(text):
+    """The bare form at the start of `text`: [(verb, its options)], or [] where `text` does not
+    open with a verb of the tool followed by an option."""
+    m = BARE.match(text)
+    if not m or m.group(1) not in cli.NAMES:
+        return []
+    return [(m.group(1), OPTION.findall(text[m.end():]))]
+
+
 def commands(text):
     """Every command of a markdown text: (verb, options, the line it was read from)."""
     found, prose, fenced = [], [], False
@@ -68,12 +82,15 @@ def commands(text):
             fenced = not fenced
         elif fenced:
             run = line.startswith("$ ")
-            found += [(v, o, line) for v, o in parse(line[2:] if run else line, whole=run)]
+            body = line[2:] if run else line
+            found += [(v, o, line) for v, o in parse(body, whole=run) + bare(body)]
         else:
             prose.append(line)
     joined = re.sub(r"`[^`]*`", lambda m: " ".join(m.group(0).split()), "\n".join(prose))
     for line in joined.split("\n"):
         found += [(v, o, line) for v, o in parse(line)]
+        for span in SPAN.findall(line):
+            found += [(v, o, line) for v, o in bare(span)]
     return found
 
 
@@ -168,3 +185,24 @@ class TheCommandLines(unittest.TestCase):
                 self.assertEqual(len(found), 1, found)
                 self.assertTrue(found[0].startswith(want), found)
         self.assertEqual(problems("Run `agentik spec allocation --check orders --json`."), [])
+
+    def test_a_made_up_option_in_the_bare_form_fails_the_check(self):
+        for path, written, made_up, want in (
+                (SKILL, "`accept --except`", "`accept --exceptt`", "accept has no --exceptt"),
+                (PAGE, "`propose --renumber`", "`propose --renumbr`", "propose has no --renumbr")):
+            with self.subTest(path=os.path.basename(path), made_up=made_up):
+                text = read(path)
+                self.assertEqual(text.count(written), 1)
+                found = problems(text.replace(written, made_up))
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith(want), found)
+        for text, want in (
+                ("Run `status --wrote`.", "status has no --wrote"),
+                ("```\n$ allocation --chek orders\n```\n", "allocation has no --chek"),
+                ("```\npropose --renumbr 3\n```\n", "propose has no --renumbr")):
+            with self.subTest(text=text):
+                found = problems(text)
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith(want), found)
+        self.assertEqual(problems("Run `allocation --check orders --json` or `make --check`."),
+                         [])
