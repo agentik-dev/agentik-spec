@@ -51,6 +51,12 @@ TRACE = ("each removed statement but a reworded or unbuilt one, as `replaced` or
 MILESTONE = ("`@milestone-M` puts the test in milestone M, one the log has opened, else the lint "
              "names the tag: `agentik spec log` prints the log's events, each milestone it opened "
              "among them, and where none is the one for your test, ask your coordinator for M;")
+DISAGREEMENT = (
+    "Where the code does otherwise than a statement in force, where a statement or a requirement "
+    "cannot be met as worded, or where code has behaviour that no statement names, " + DISAGREE +
+    " (`docs/spec-proposals.md`, \"The five kinds\"). Until it answers, change neither the code "
+    "nor a test to settle which of them is right; a reviewer reports the disagreement as a "
+    "finding.")
 READS = {"log", "trace", "status", "statements", "render"}
 WRITES = ("intake", "allocation", "raise", "propose", "accept", "reject", "adopt", "milestone",
           "install-cli")
@@ -117,6 +123,10 @@ class TheText(unittest.TestCase):
         self.assertIn(DISAGREE, flat())
         self.assertIn("\n## Where the code and a statement disagree\n", read(SKILL))
 
+    def test_the_disagreement_paragraph_is_held_whole(self):
+        text = read(SKILL).split("\n## Where the code and a statement disagree\n", 1)[1]
+        self.assertEqual(" ".join(text.split("\n## ", 1)[0].split()), DISAGREEMENT)
+
     def test_the_tags_and_their_keys_are_the_proof_pages_word_for_word(self):
         page = read(os.path.join(ROOT, "docs", "spec-proof.md")).split("\n")
         start = page.index("## The tags and the keys that rename them")
@@ -168,7 +178,7 @@ class TheText(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", name)), name)
 
     def test_the_skill_has_no_em_dash(self):
-        self.assertNotIn("—", read(SKILL))
+        self.assertNotIn("\u2014", read(SKILL))
 
 
 class TheCommandLines(unittest.TestCase):
