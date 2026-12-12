@@ -37,7 +37,7 @@ person's word, and its revision number stays as it is until the person marks it 
 ## How an answer becomes a sentence
 
 The session shows each line it writes beside the words it came from. The words are the
-person's, from the scripted person of the worked example; the lines are those of
+person's, from [the scripted person](../tests/author_script.md); the lines are those of
 [examples/tool-loans.md](examples/tool-loans.md).
 
 | the person's words | the line of the file |
@@ -98,7 +98,7 @@ with `--dry-run`, to check the place.
 
 ## A worked example
 
-The scripted person's answers are in eight parts. Answer 4
+The scripted person's answers are [tests/author_script.md](../tests/author_script.md), in eight parts. Answer 4
 holds a late fee of 1 euro for each day late, beside answer 3's "we never take payment for a
 loan". The first draft, [examples/tool-loans-contradiction.md](examples/tool-loans-contradiction.md),
 passes the lint with both:
