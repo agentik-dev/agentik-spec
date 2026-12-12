@@ -95,8 +95,9 @@ converting them to behaviour statements is the execution side's work
 ## A worked example
 
 The key is `seeds`, a community garden's seed library, with revision 1 taken in. The checkout is
-made by the script `tests/merge_fixture.py`, which writes revision 1, takes it in and raises two
-proposals:
+made by the script [tests/merge_fixture.py](../tests/merge_fixture.py), run on an empty folder as
+`/usr/bin/python3 tests/merge_fixture.py <folder>`, which writes revision 1, takes it in and
+raises two proposals:
 
 ```
 $ agentik spec raise seeds --kind question --against R1.2 --from conversion --reason "R1.2 does not say whether a seed marked as out stays in the list members see." --proposed "When a seed's count reaches zero, the app shall mark the seed as out and keep it in the list members see."
@@ -122,7 +123,8 @@ batch:
    Recommended: take it as a new sentence; the app already does it.
 ```
 
-The person answers:
+The person answers, as the scripted person of
+[tests/merge_script.md](../tests/merge_script.md) does:
 
 > 1. Take it.
 > 2. Take it as well. It belongs with the stock for the volunteers, and a should is right.
