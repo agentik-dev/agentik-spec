@@ -102,14 +102,15 @@ key's proposals log; `1.1` is statement 1 of spec record 1, written `<repo>/1.1`
    coordinates the repository's build, or a maintainer, accepts, never the repository's owner: a
    conversion session that is not that session stops after `accept --preview` and reports the
    draft. That session runs `agentik spec accept N --source "<on whose word, from which record>"`:
-   `--source` names on whose word and from which record of the work the statements come, and is
-   written into the record, so it names no product id, as
+   `--source` is written into the record, so it names no product id, as
    `--source "the kiosk's build session, from its task list for the receipts"`. Its stderr line
    (`docs/spec-store.md`, "The allocation's line") is one of:
    - `no id made suspect; <n> owed`: nothing more.
-   - `suspect by this batch: <key> <id> ..., <key> <id>; <n> owed`: your record took a
-     statement out of force. For each id named, in every key named, write a line to its
-     successor, the statement whose `(rewords A.B)` names the old one:
+   - `suspect by this batch: <key> <id> ..., <key> <id>; <n> owed`: your record took a statement
+     out of force. For each id named, in every key named, read its line in force, `line` in
+     `agentik spec status <key> --json`, and write it again whole, as a line replaces the one
+     before: the successor, whose `(rewords A.B)` names the old statement, in its place, and each
+     other statement and choice, one `--to` or `--choice` each:
      `agentik spec allocation <key> <id> --to <repo>/<N.K>`.
    - `not checked: <why>`: run the check of the next step and read its exit 2.
    Where `accept --except` left a statement in a new draft, write its ids' lines again when that
@@ -117,8 +118,7 @@ key's proposals log; `1.1` is statement 1 of spec record 1, written `<repo>/1.1`
    and `agentik spec accept N --source "<...>" --repo DIR`; each accept's line reads the store of
    its repo alone and names no statement of another. Then run `agentik spec allocation --check`
    with no key, every list given and each made after its repo's accept, as one made before reads
-   its statements `not in force`: it must give no finding of this key, and none that your record
-   caused in another.
+   its statements `not in force`: it must give no finding of this key, nor one your record caused.
 7. **Report.** Run `agentik spec status <key> --write`, every list given; it prints
    `status: wrote requirements/<key>/STATUS.md` or `... is current`. Report: the ids converted
    (to statements in force or new ones), deferred and sent back (with each `P<n>`), the ids passed
