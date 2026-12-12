@@ -1,6 +1,6 @@
 ---
 name: merge
-description: Put a requirements key's open proposals to a person on the product side in one batch, and write the answers into requirements/<key>.md.
+description: Put a requirements key's open proposals to a person on the product side in one batch, and write the answers; use when status lists a proposal open.
 allowed-tools: Bash(agentik spec *), Bash(agentik-spec *), Read, Edit, Grep, Glob, AskUserQuestion, Skill
 ---
 

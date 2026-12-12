@@ -76,6 +76,12 @@ class TheFrontmatter(unittest.TestCase):
         self.assertLessEqual(len(fields["description"].encode("utf-8")), 160)
         self.assertIn("product side", fields["description"])
         self.assertIn("one batch", fields["description"])
+        self.assertTrue(fields["description"].endswith("; use when status lists a proposal open."))
+        first = fields["description"].split()[:6]
+        for name in ("author", "convert"):
+            other, _body = frontmatter(read(os.path.join(ROOT, "plugin", "skills", name,
+                                                         "SKILL.md")))
+            self.assertNotEqual(other["description"].split()[:6], first, name)
         self.assertEqual(fields["allowed-tools"].split(", "), TOOLS)
         if body and body[-1] == "":
             body = body[:-1]
