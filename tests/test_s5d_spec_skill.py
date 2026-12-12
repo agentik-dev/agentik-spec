@@ -4,7 +4,8 @@ bullet; the tags word for word against the table of docs/spec-proof.md; every co
 against the usage lines of the tool's `cli.py` by the check of tests/test_s5a_convert_skill.py,
 each a verb that writes nothing, one command to a code span; each page and heading it names; and
 each command line run once in a temp git checkout with a store, its output held against what the
-skill says of it. A text is split on `\\n` alone.
+skill says of it. The four skills' descriptions together: none shares its first six words with
+another. A text is split on `\\n` alone.
 """
 
 import json
@@ -21,6 +22,7 @@ from tests.test_s5a_convert_skill import COMMAND, bullets, commands, frontmatter
 from tests import states_fixture
 
 SKILL = os.path.join(ROOT, "plugin", "skills", "spec", "SKILL.md")
+SKILLS = ("convert", "author", "merge", "spec")
 TOOLS = ["Bash(agentik spec *)", "Bash(agentik-spec *)", "Read", "Grep", "Glob"]
 NEVER = ("A test cites a statement and never a requirement's id.",
          "Never edit `SPEC.md`: it is generated from the records in `spec/`.",
@@ -40,6 +42,11 @@ SPAN = re.compile(r"`([^`]*)`")
 
 def flat(path=SKILL):
     return " ".join(read(path).split())
+
+
+def description(name):
+    fields, _body = frontmatter(read(os.path.join(ROOT, "plugin", "skills", name, "SKILL.md")))
+    return fields["description"]
 
 
 def command_spans():
@@ -65,7 +72,23 @@ class TheFrontmatter(unittest.TestCase):
                             os.path.join(ROOT, "plugin")], stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
         self.assertEqual((p.returncode, p.stderr), (0, b""), p.stdout)
-        self.assertIn(b"  skill  spec\n", p.stdout)
+        for name in SKILLS:
+            self.assertIn(("  skill  %s\n" % name).encode(), p.stdout)
+
+
+class TheFourDescriptions(unittest.TestCase):
+    def test_no_two_share_their_first_six_words_and_each_says_when(self):
+        self.assertEqual(sorted(os.listdir(os.path.join(ROOT, "plugin", "skills"))),
+                         sorted(SKILLS))
+        firsts = {}
+        for name in SKILLS:
+            text = description(name)
+            with self.subTest(skill=name):
+                self.assertLessEqual(len(text.encode("utf-8")), 160)
+                self.assertIn("; use ", text)
+                first = tuple(text.split()[:6])
+                self.assertNotIn(first, firsts, firsts.get(first))
+                firsts[first] = name
 
 
 class TheText(unittest.TestCase):
