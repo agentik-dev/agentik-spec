@@ -262,13 +262,15 @@ class TheWorkedExample(Temp):
         self.assertEqual(self.read("SPEC.md"), VIEW_1.replace("spec/1\n", "spec/1\nbranch: main\n"))
         self.assertIn("render: SPEC.md is current", self.ok("render"))
 
-    def test_the_allocation_line_where_the_holder_has_a_requirements_folder(self):
+    def test_no_allocation_line_where_the_requirements_folder_has_no_key(self):
         os.makedirs(self.path("requirements"))
         self.propose("Diagnostics go through the admin socket", "Transport", R1)
         p = self.run_tool("accept", "1", "--source", SOURCE)
         self.assertEqual(p.returncode, 0)
-        self.assertIn("accept: the allocation check is not built in this version; the batch "
-                      "is accepted without it\n", p.stderr.decode("utf-8"))
+        said = p.stderr.decode("utf-8")
+        self.assertFalse([x for x in said.split("\n") if x.startswith("accept: allocation")],
+                         said)
+        self.assertNotIn("not built", said)
 
 
 class TheRefusals(Temp):
