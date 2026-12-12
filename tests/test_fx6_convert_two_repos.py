@@ -455,6 +455,19 @@ class ThePage(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, text)
 
+    def test_the_page_says_a_suspect_ids_line_is_written_again_whole(self):
+        with open(os.path.join(ROOT, "docs", "spec-convert.md"), encoding="utf-8") as fh:
+            text = flat(fh.read())
+        for words in (
+                "each gets its line in force, `line` of `" + READ_LINE + "`, written again "
+                "whole, as a line replaces the one before: the successor in the old statement's "
+                "place, and each other statement and choice the line names.",
+                "`accept` names them, and each gets its line written again whole, the successor "
+                "in the old statement's place and each other statement and choice kept, since a "
+                "line replaces the one before."):
+            with self.subTest(words=words[:40]):
+                self.assertIn(words, text)
+
 
 if __name__ == "__main__":
     unittest.main()

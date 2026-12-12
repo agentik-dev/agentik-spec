@@ -61,7 +61,9 @@ the additions under [An area in more than one repo](#an-area-in-more-than-one-re
    `--source "the kiosk's build session, from its task list for the receipts"`. Where
    the record took a statement in force out of force, `accept` names on stderr each id it made
    `suspect` ([The allocation's line](spec-store.md#the-allocations-line)), in every key of the
-   records holder; each gets a line that names the successor. Where `accept --except` or
+   records holder; each gets its line in force, `line` of `agentik spec status <key> --json`,
+   written again whole, as a line replaces the one before: the successor in the old statement's
+   place, and each other statement and choice the line names. Where `accept --except` or
    `propose --renumber` gave a statement another id, its lines are written again with that id.
    Then `agentik spec allocation --check`, with no key, gives no finding of this key and none the
    record caused in another.
@@ -127,7 +129,9 @@ this table.
 | a group whose priority changes | its ids are in the delta as `group changed`, and the table is applied again | `Priority: should` raised to `Priority: must` |
 
 A rewording takes a statement out of force, so every id whose line named it reads `suspect`, in
-this key and in any other: `accept` names them, and each gets a line to the successor.
+this key and in any other: `accept` names them, and each gets its line written again whole, the
+successor in the old statement's place and each other statement and choice kept, since a line
+replaces the one before.
 
 ## What the session never does
 
