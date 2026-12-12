@@ -14,7 +14,8 @@ sentence 2 of that group, `Q1` a quality and `?1` an open question of the file.
 
 The session asks in this order, a few questions at a time:
 
-1. the area and its key, the short name of the file, as `tool-loans`;
+1. the area and its key, the short name of the file, as `tool-loans`: a lower-case letter, then
+   lower-case letters, digits and `-`, 32 characters at most;
 2. who uses it and what they want from it: the goals, each with a number;
 3. what it must not become: the non-goals;
 4. for each thing a user does, what the product does in answer, and how much it matters:
@@ -23,14 +24,18 @@ The session asks in this order, a few questions at a time:
 6. what is still unknown: the open questions.
 
 It never invents a requirement the person did not state. A gap it sees is asked as a question,
-or written under `## Open questions` naming the ids it bears on.
+or written under `## Open questions` naming the ids it bears on. A line the person states with no
+priority is not placed by the session: it asks which of `must`, `should` or `could` it is before
+it writes the line.
 
 The file is `requirements/<key>.md` at the top of the records holder, the git checkout that holds
 the product's working records, with `status: draft` and `revision: 1` for a new key. After each
 write the session runs `agentik spec lint requirements/<key>.md` until it passes, fixing the
 form itself and asking the person only where a fix would change the meaning. Once the file is
-written, `agentik spec intake requirements/<key>.md --dry-run` shows the place is right: it
-refuses the draft with `the status is draft` and writes nothing; where the file is elsewhere it
+written and the lint passes, `agentik spec intake requirements/<key>.md --dry-run` shows the place
+is right: it writes nothing and exits 1, printing `the status is draft`, an exit expected there.
+Where it prints lint findings in place of that line, the lint has not passed yet. Where the file
+is elsewhere it
 exits 2 and names the path the file belongs at, in the checkout the records setting names. The
 file moves there, and every later command takes that path in place of `requirements/<key>.md`,
 with the intake log and the proposals log beside it under `<key>/`. A file that exists is edited only on the
@@ -73,7 +78,8 @@ must joins the must group. The open question names `R1.1`, the sentence its answ
 ## The pass between sentences
 
 Before it offers the file as ready, the session reads every sentence and quality against every
-other, and against the goals and the non-goals, for the six kinds below. The lint checks form
+other, and each of them against each goal, each non-goal and each open question, for the six
+kinds below; those are the pairs it counts. The lint checks form
 alone: each line of this table passes it. Each finding is put to the person with the two lines
 side by side, and the person's choice is written into the file. The session reports how many
 pairs it read and what it found, and says so where it found nothing.
@@ -98,7 +104,9 @@ last it was taken in at, the highest `<n>` of its frozen copies `requirements/<k
    the key also has a proposals log, the lint reads both:
    `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl --proposals requirements/<key>/proposals.jsonl`.
 2. The intake takes the revision in: `agentik spec intake requirements/<key>.md`. It writes the
-   frozen copy and one line of the intake log, prints the delta, and commits nothing.
+   frozen copy, the file of this revision kept as it is now for the product's builders to read, and
+   one line of the intake log, the list of the revisions taken in; it prints the delta, and
+   commits nothing.
 3. The session tells the person what the intake printed, and that turning the file into the
    product's behaviour statements is the execution side's work ([spec-convert.md](spec-convert.md)).
 
@@ -116,8 +124,9 @@ passes the lint with both:
 reqlint: requirements/tool-loans.md: ok, revision 1, draft, 7 sentences
 ```
 
-The pass reads the file's 7 sentences, 1 quality, 2 goals and 2 non-goals, 12 lines and so 66
-pairs, and finds one: a sentence a non-goal rules out. It puts the two lines side by side:
+The pass reads the file's 7 sentences and 1 quality against each other, 28 pairs, and each of
+those 8 against its 2 goals, 2 non-goals and 1 open question, 40 pairs: 68 pairs in all. It finds
+one: a sentence a non-goal rules out. It puts the two lines side by side:
 
 > N1: Taking payment for a loan.
 >

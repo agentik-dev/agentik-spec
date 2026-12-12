@@ -8,6 +8,7 @@ configuration switched off. A text is split on `\\n` alone.
 import os
 import re
 import subprocess
+import unittest
 
 from tests.test_s2_intake import LAUNCHER, ROOT, Temp
 
@@ -236,3 +237,15 @@ class TheWorkedExample(Holder):
         self.assertEqual(p.stdout.decode("utf-8").split("\n")[:-1], run[1:])
         self.assertTrue(os.path.isfile(os.path.join(self.repo, "requirements", "tool-loans",
                                                     "1.md")))
+
+
+class TheCount(unittest.TestCase):
+    def test_the_pages_count_of_pairs_is_the_rule_over_the_draft(self):
+        items = [ln[2:].split(":", 1)[0] for ln in read(PLANTED).split("\n") if ln.startswith("- ")]
+        read_ = [i for i in items if i[0] in "RQ"]
+        other = [i for i in items if i[0] in "GN?"]
+        pairs = len(read_) * (len(read_) - 1) // 2 + len(read_) * len(other)
+        self.assertEqual((len(read_), len(other), pairs), (8, 5, 68))
+        text = " ".join(" ".join(section("A worked example")).split())
+        self.assertIn("28 pairs", text)
+        self.assertIn("40 pairs: 68 pairs in all", text)

@@ -48,7 +48,7 @@ that holds `<file>`. A new file takes this form, with only the sections the answ
 ```
 ---
 format: requirements/1
-key: <key: a lower-case letter, then lower-case letters, digits and ->
+key: <key: a lower-case letter, then lower-case letters, digits and -, 32 at most>
 title: <the area's title>
 revision: 1
 status: draft
@@ -98,45 +98,48 @@ with clauses in this order: `Where <feature>,` then `While <state>,` then one of
 
 ## The steps
 
-1. **Find the file.** Ask the area and its key. Where `<file>` exists, read it and ask whether
-   the person wants it changed; edit it only on their yes, keep its `revision:` line as it
-   stands, and set `status: draft` while you work.
-2. **Interview**, in this order: the area and its key, and the problem it solves; who uses it
-   and what they want from it (the goals, each with a number); what it must not become (the
-   non-goals); then, for each thing a user does, what the product does in answer, and how much
-   it matters (`must`, `should` or `could`); the qualities (speed, limits, what happens on a
-   failure); what is still unknown (the open questions). Write each answer down in the person's
-   words first, then turn it into lines of the file, and show each line beside the words it
-   came from.
+1. **Find the file.** Ask the area and its key. Where `<file>` exists, read it and ask whether the
+   person wants it changed; edit it only on their yes, keep its `revision:` line as it stands, and
+   set `status: draft` while you work.
+2. **Interview**, in this order: the area and its key, and the problem it solves; who uses it and
+   what they want from it (the goals, each with a number); what it must not become (the non-goals);
+   then, for each thing a user does, what the product does in answer, and how much it matters
+   (`must`, `should` or `could`); the qualities (speed, limits, what happens on a failure); what is
+   still unknown (the open questions). Write each answer down in the person's words first, then turn
+   it into lines of the file, and show each line beside the words it came from. A line the person
+   states with no priority is not placed by you: ask which of `must`, `should` or `could` it is
+   before you write it.
 3. **Write and check.** Write the file at `<file>`, then run the lint, `agentik spec lint <file>`.
-   Where the key has `<log>`, run from the first write on `agentik spec lint <file> --history <log>`,
-   or `agentik spec lint <file> --history <log> --proposals <proposals>` where `<proposals>`
-   exists too, so an id dropped with no removed line is refused while the person is still there.
-   The last line reads `reqlint: <file>: ok, ...` where it passes; each other line is a finding
-   with its line number. Fix the form yourself and run the lint again until it passes; ask the
-   person only where a fix would change the meaning. Then run
-   `agentik spec intake <file> --dry-run` once: it writes nothing, and `the status is draft`
-   means the file is in its place. Where it exits 2 and names another path, the file belongs
-   there, in another checkout: move it there, and from then on that path is `<file>` in every
-   command, with `<log>` and `<proposals>` beside it under `<key>/`; where a file is there
-   already, go back to step 1 with it. Run the lint again.
+   Where the key has `<log>`, run from the first write on
+   `agentik spec lint <file> --history <log>`, or
+   `agentik spec lint <file> --history <log> --proposals <proposals>` where `<proposals>` exists
+   too, so an id dropped with no removed line is refused while the person is still there. It passes
+   where its last line reads `reqlint: <file>: ok, ...`; each other line is a finding. Fix the form
+   yourself and run the lint again until it passes; ask the person only where a fix would change the
+   meaning. Once the lint passes, run `agentik spec intake <file> --dry-run` once. It writes
+   nothing, and it exits 1 where it prints `the status is draft`: that exit is expected here, and
+   means the file is in its place. Where it prints lint findings, the lint has not passed yet. Where
+   it exits 2 and names another path, the file belongs there, in another checkout: move it there,
+   and from then on that path is `<file>` in every command, with `<log>` and `<proposals>` beside it
+   under `<key>/`; where a file is there already, go back to step 1 with it. Run the lint again.
 4. **Read the sentences against each other**, before you offer the file as ready. Read every
-   sentence and quality against every other, and against the goals and the non-goals, for six
-   kinds: the same trigger with responses that cannot both hold; two limits on one quantity that
-   disagree; a sentence a non-goal rules out; a sentence stated twice in two groups; a sentence
-   that depends on an open question; a response with no trigger a user can cause. The page
-   `docs/spec-author.md`, "The pass between sentences", gives one pair of each. Put each finding
-   to the person with the two lines side by side and ask which holds; write their choice into
-   the file and run the lint again. Tell the person how many pairs you read and what you found,
-   or that you found nothing.
-5. **Offer the file as ready.** Ask the person whether the file is ready. Where they say no,
-   go back to the step they name. Where they say ready, set `status: ready`. A new key keeps
-   `revision: 1`; a key taken in before takes the revision one above its highest frozen copy,
-   `<key>/<n>.md` beside `<file>`.
-6. **Take it in.** Run step 3's lint once more, and fix what it refuses with the person. Then
-   run `agentik spec intake <file>`. It prints one line for each class of change (`added`,
-   `reworded`, `removed`, ...), then `intake: <key> revision <n> taken in (last <m>): <copy>`.
-   An exit 1 names what it refused: mend it and run it again.
-7. **Tell the person** what the intake printed, that it wrote the frozen copy and the intake
-   log and commits nothing, so the live file and both are theirs to commit, and that turning the
-   file into the product's behaviour statements is the execution side's work.
+   sentence and quality against every other, and against each goal, each non-goal and each open
+   question, the pairs you count, for six kinds: the same trigger with responses that cannot both
+   hold; two limits on one quantity that disagree; a sentence a non-goal rules out; a sentence
+   stated twice in two groups; a sentence that depends on an open question; a response with no
+   trigger a user can cause. The page `docs/spec-author.md`, "The pass between sentences", gives one
+   pair of each. Put each finding to the person with the two lines side by side and ask which holds;
+   write their choice into the file and run the lint again. Tell the person how many pairs you read
+   and what you found, or that you found nothing.
+5. **Offer the file as ready.** Ask the person whether the file is ready. Where they say no, go back
+   to the step they name. Where they say ready, set `status: ready`. A new key keeps `revision: 1`;
+   a key taken in before takes the revision one above its highest frozen copy, `<key>/<n>.md` beside
+   `<file>`.
+6. **Take it in.** Run step 3's lint once more, and fix what it refuses with the person. Then run
+   `agentik spec intake <file>`. It prints the changes by class, then
+   `intake: <key> revision <n> taken in (last <m>): <copy>`. An exit 1 names what it refused: mend
+   it and run it again.
+7. **Tell the person** what the intake printed; that it wrote the frozen copy, this revision's file
+   kept as it is now for the product's builders to read, and a line of the intake log, the list of
+   the revisions taken in; that it commits nothing, so the live file and both are theirs to commit;
+   and that turning the file into the product's behaviour statements is the execution side's work.

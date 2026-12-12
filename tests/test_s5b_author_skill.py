@@ -231,3 +231,17 @@ class AFileInAnotherCheckout(Holder):
                      ["intake", "requirements/tool-loans.md", "--dry-run"]):
             with self.subTest(argv=argv):
                 self.assertEqual(self.tool(*argv).returncode, 2)
+
+
+class TheGuesses(unittest.TestCase):
+    def test_the_skill_says_the_dry_runs_exit_the_key_bound_the_priority_and_the_count(self):
+        text = flat(SKILL)
+        for words in ("it exits 1 where it prints `the status is draft`: that exit is expected "
+                      "here", "Where it prints lint findings, the lint has not passed yet.",
+                      "digits and -, 32 at most", "A line the person states with no priority is "
+                      "not placed by you: ask which of `must`, `should` or `could` it is before "
+                      "you write it.", "against each goal, each non-goal and each open question, "
+                      "the pairs you count", "the frozen copy, this revision's file kept as it "
+                      "is now", "the intake log, the list of the revisions taken in"):
+            with self.subTest(words=words[:40]):
+                self.assertEqual(text.count(words), 1)
