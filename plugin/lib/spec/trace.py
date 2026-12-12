@@ -199,15 +199,16 @@ def link(test, names, state, numbers):
                 tuple(unknown))
 
 
-def read_tests(folders):
+def read_tests(folders, cwd=None):
     """([gherkin.Test], [problem line]) of `folders`, each a (path, named) pair: a default
-    folder that does not exist gives nothing, and a named one a Refusal naming the key."""
+    folder that does not exist gives nothing, and a named one a Refusal naming the key, its
+    folder shown from `cwd` (the working folder where None)."""
     found, problems = [], []
     for folder, given in folders:
         if not os.path.isdir(folder):
             if given:
                 raise Refusal("trace: the key features names %s, which is not a folder"
-                              % display(folder))
+                              % display(folder, cwd))
             continue
         tests, faults = gherkin.read_folder(folder)
         found += tests
@@ -415,14 +416,15 @@ def outcomes_of(found, tests, results):
     return cucumber.outcomes(tests, [(given, cucumber.read(given)) for given in results], read)
 
 
-def proof_view(path, results):
+def proof_view(path, results, cwd=None):
     """(state, links, states, notes, problems) of the store whose `SPEC.md` is `path`, its
-    tests read from its folders and `results` read as `trace --results` reads them."""
+    tests read from its folders and `results` read as `trace --results` reads them; a path a
+    refusal names is shown from `cwd` (the working folder where None)."""
     base = os.path.dirname(os.path.abspath(path))
     found = settings(read_text(path), base)
     state = fold(path)
     numbers = accepted(state)
-    tests, problems = read_tests(found.folders)
+    tests, problems = read_tests(found.folders, cwd)
     links = [link(test, found.tags, state, numbers) for test in tests]
     states, notes = outcomes_of(found, tests, results)
     return state, links, states, notes, problems

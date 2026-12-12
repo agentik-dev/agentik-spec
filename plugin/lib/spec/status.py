@@ -278,11 +278,11 @@ def parse_states(argv):
 def own_lists(start=None):
     """{repo: (live, removed)} of the own spec store of the checkout `start` (the working
     folder where None) stands in, read with its proof and no result file; empty where it has
-    none."""
+    none. A path a refusal of that read names is shown from `start`, as from inside it."""
     from . import allocation, store
     try:
         here = store.place(os.getcwd() if start is None else start)
-        obj = store.statements_answer(here, True, []) if here.exists() else None
+        obj = store.statements_answer(here, True, [], cwd=start) if here.exists() else None
     except store.Refusal as exc:
         raise Refusal("the working checkout's spec store cannot be read: %s" % exc.message,
                       "bad_statements")

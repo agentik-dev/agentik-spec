@@ -343,3 +343,91 @@ class Line5Surface(Repo):
         self.assertEqual(json.loads(p.stdout)["reads"], [
             {"kind": "doctor", "name": "doctor", "argv": ["doctor", "--json"]},
             {"kind": "status", "name": "revisions", "argv": ["status", "--check", "--json"]}])
+
+
+def no_features(top):
+    """The own store at `top` made to name a `features` folder that does not exist."""
+    with open(os.path.join(top, store.VIEW), "w", encoding="utf-8") as fh:
+        fh.write("---\nformat: %s\nfeatures: nothere\n---\n" % store.FORMAT)
+
+
+class TheOwnStoresRefusal(Repo):
+    """A path the own store's read names, in a refusal among them, is shown from `DIR` as
+    from inside it; the store's own verbs print what they printed before."""
+
+    def test_a_features_folder_that_is_missing_is_named_as_from_inside(self):
+        self.desk()
+        self.store_of(self.repo)
+        no_features(self.repo)
+        for argv in forms("loans", []):
+            p = self.same(argv)
+            self.assertEqual(p.returncode, 2, argv)
+            self.assertIn(b"the key features names nothere, which is not a folder\n", p.stderr)
+
+    def test_the_stores_verbs_name_it_as_they_did(self):
+        self.desk()
+        self.store_of(self.repo)
+        no_features(self.repo)
+        missing = os.path.join(self.repo, "nothere")
+        p = self.run_tool("statements", "--json", "--proof", "--repo", self.repo, cwd=self.away)
+        message = "statements: the key features names %s, which is not a folder" % missing
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (
+            2, ('{"schema": "agentik.spec.statements/1", "ok": false, "tool": "spec", "error": '
+                '{"code": "usage", "message": %s, "remedy": null}}\n'
+                % json.dumps(message)).encode("utf-8"), (message + "\n").encode("utf-8")))
+        p = self.run_tool("trace", "--repo", self.repo, cwd=self.away)
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (
+            2, b"", ("trace: the key features names %s, which is not a folder\n"
+                     % missing).encode("utf-8")))
+
+
+NO_CWD = """import os, sys
+sys.path.insert(0, sys.argv[1])
+class AskedForTheWorkingFolder(BaseException):
+    pass
+def asked(*args):
+    raise AskedForTheWorkingFolder()
+os.getcwd = os.getcwdb = asked
+from spec.cli import main
+raise SystemExit(main(["status"] + sys.argv[2:]))
+"""
+
+
+class NoCallAsksForTheWorkingFolder(Repo):
+    """With an absolute `--repo`, no call `status` makes asks for the working folder: in a
+    child whose `os.getcwd` raises, every form gives the bytes it gives inside `DIR`."""
+
+    def blind(self, argv):
+        script = self.write(os.path.join(self.tmp, "tool", "blind.py"), NO_CWD)
+        p = subprocess.run([sys.executable, script, LIB] + argv, cwd=self.away,
+                           env=dict(self.env, PYTHONDONTWRITEBYTECODE="1"),
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        return p.returncode, p.stdout, p.stderr
+
+    def inside(self, argv, top):
+        p = self.run_tool("status", *argv, cwd=top)
+        return p.returncode, p.stdout, p.stderr
+
+    def test_every_form(self):
+        top = self.checkout("oven-app")
+        states_fixture.copy_into(os.path.join(top, "requirements", KEY), "specified")
+        self.write(os.path.join(top, "requirements", KEY + ".md"), file_of(KEY, 3))
+        self.write(os.path.join(top, "requirements", "zz.md"), "---\nnot closed\n")
+        self.store_of(top)
+        for argv in list(CHECK) + forms(KEY, []):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.blind(argv + ["--repo", top]), self.inside(argv, top))
+        text = self.inside([KEY], top)[1]
+        path = os.path.join(top, "requirements", KEY, "STATUS.md")
+        self.assertEqual(self.blind([KEY, "--write", "--repo", top]),
+                         (0, b"status: wrote requirements/%s/STATUS.md\n" % KEY.encode(), b""))
+        self.assertEqual(self.read(path), text)
+        for argv in ([KEY, "--write"], ["--write"]):
+            self.assertEqual(self.blind(argv + ["--repo", top]), self.inside(argv, top))
+        self.assertEqual(self.read(path), text)
+        no_features(top)
+        for argv in forms(KEY, []):
+            with self.subTest(argv=argv):
+                said = self.blind(argv + ["--repo", top])
+                self.assertEqual(said, self.inside(argv, top))
+                self.assertEqual(said[0], 2)

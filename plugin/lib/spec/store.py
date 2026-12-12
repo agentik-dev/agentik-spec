@@ -1261,12 +1261,13 @@ def cmd_render(store, opts, out, err):
 # statements
 
 
-def statements_answer(store, every, proof=None, err=None):
+def statements_answer(store, every, proof=None, err=None, cwd=None):
     """The `agentik.spec.statements/1` object of the store; empty lists where none. With
     `proof`, a list of result files, each statement gains `proof` (its word as `trace`
     prints it given those files, whether its record expects a proof, and its citing tests)
     and the object `results`, the count of files read; `trace`'s notes and problems go to
-    `err`."""
+    `err`. A path a refusal of that read names is shown from `cwd` (the working folder where
+    None)."""
     repo = repo_name(store)
     answer = {"schema": SCHEMA, "ok": True, "tool": "spec", "repo": repo, "statements": []}
     if every:
@@ -1281,7 +1282,7 @@ def statements_answer(store, every, proof=None, err=None):
     state = state_of(store, "statements")
     proved = None
     if proof is not None:
-        proved = _proof_view(store, proof, err)
+        proved = _proof_view(store, proof, err, cwd)
 
     def removed_by(record, ident, kind):
         ops = [op for op in record.operations if op.adds == ident]
@@ -1326,11 +1327,12 @@ def _traced(function, *args):
         raise Refusal(message, exc.code, exc.exit)
 
 
-def _proof_view(store, results, err):
+def _proof_view(store, results, err, cwd=None):
     """The function from a statement in force and its record to its `proof` object, read
-    with `trace`'s own functions."""
+    with `trace`'s own functions; a path a refusal names is shown from `cwd`."""
     from . import trace
-    _state, links, states, notes, problems = _traced(trace.proof_view, store.view, results)
+    _state, links, states, notes, problems = _traced(trace.proof_view, store.view, results,
+                                                     cwd)
     if err is not None:
         for problem in problems:
             reqlint.write(err, trace.relative(problem, store.top) + "\n")
