@@ -134,7 +134,7 @@ class ThePage(Holder):
         steps = [ln for ln in section("The procedure") if ln[:3] in ("1. ", "2. ", "3. ", "4. ",
                                                                   "5. ", "6. ", "7. ")]
         self.assertEqual(len(steps), 7)
-        self.assertNotIn("—", page)
+        self.assertNotIn("\u2014", page)
 
     def test_the_readme_names_the_skill_and_two_pages_link_the_page(self):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:

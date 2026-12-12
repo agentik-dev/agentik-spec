@@ -1,5 +1,5 @@
 """Packet s5a-convert, the skill: plugin/skills/convert/SKILL.md, its frontmatter and bounds, its
-five prohibitions, and every command line of the skill and of docs/spec-convert.md held against
+five prohibitions, each by its whole bullet, and every command line of the skill and of docs/spec-convert.md held against
 the usage lines of the tool's `cli.py`.
 
 A command is `agentik spec <verb>` or `agentik-spec <verb>`; its options are the `--option`
@@ -25,11 +25,14 @@ SKILL = os.path.join(ROOT, "plugin", "skills", "convert", "SKILL.md")
 PAGE = os.path.join(ROOT, "docs", "spec-convert.md")
 TOOLS = ["Bash(agentik spec *)", "Bash(agentik-spec *)", "Bash(agentik decisions *)", "Read",
          "Grep", "Glob"]
-NEVER = ("Never edit the live requirements file",
-         "Never answer a product question yourself",
-         "Never write a statement for a goal or a non-goal",
-         "Never name a product id inside a statement or a spec record of a public repo",
-         "Never accept an ADR draft")
+NEVER = ("Never edit the live requirements file, `requirements/<key>.md`: the product side alone "
+         "writes it.",
+         "Never answer a product question yourself: an unclear id is sent back with "
+         "`agentik spec raise`.",
+         "Never write a statement for a goal or a non-goal: they take no line.",
+         "Never name a product id inside a statement or a spec record of a public repo: the "
+         "allocation log holds the link.",
+         "Never accept an ADR draft: the owner does.")
 COMMAND = re.compile(r"(?<![\w-])agentik(?: |-)spec ([a-z][a-z-]*)")
 OPTION = re.compile(r"(?<![\w-])--[a-z][a-z-]*")
 BARE = re.compile(r"([a-z][a-z-]*) (?=--[a-z])")
@@ -105,6 +108,21 @@ def problems(text):
     return out
 
 
+def bullets(text, heading):
+    """The bullets of the `## heading` section of a markdown text, each with its continuation
+    lines joined by one space."""
+    lines = text.split("\n")
+    found = []
+    for line in lines[lines.index("## " + heading) + 1:]:
+        if line.startswith("## "):
+            break
+        if line.startswith("- "):
+            found.append(line[2:].strip())
+        elif line.strip() and found:
+            found[-1] += " " + line.strip()
+    return found
+
+
 def frontmatter(text):
     lines = text.split("\n")
     assert lines[0] == "---"
@@ -122,7 +140,7 @@ class TheFrontmatter(unittest.TestCase):
         self.assertEqual(sorted(fields), ["allowed-tools", "description", "name"])
         self.assertEqual(fields["name"], "convert")
         self.assertLessEqual(len(fields["description"].encode("utf-8")), 160)
-        self.assertIn("use after", fields["description"])
+        self.assertIn("use after an intake", fields["description"])
         self.assertEqual(fields["allowed-tools"].split(", "), TOOLS)
         if body and body[-1] == "":
             body = body[:-1]
@@ -139,10 +157,7 @@ class TheFrontmatter(unittest.TestCase):
 
 class TheText(unittest.TestCase):
     def test_the_skill_names_each_of_the_five_things_it_never_does(self):
-        text = " ".join(read(SKILL).split())
-        for words in NEVER:
-            with self.subTest(words=words):
-                self.assertIn(words, text)
+        self.assertEqual(bullets(read(SKILL), "What you never do"), list(NEVER))
 
     def test_the_skill_names_the_page_and_each_heading_it_cites_is_there(self):
         text = " ".join(read(SKILL).split())
