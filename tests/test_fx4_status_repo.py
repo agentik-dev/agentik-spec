@@ -19,6 +19,7 @@ from tests import states_fixture
 from tests.sb2_fixture import make
 from tests.test_s2_intake import desk, file_of
 from tests.test_s4d_status_json import KEY, Status, with_lists
+from tests.test_s4d_status_page import doc, section
 
 CHECK = (["--check"], ["--check", "--json"])
 LIB = os.path.join(states_fixture.ROOT, "plugin", "lib")
@@ -310,3 +311,35 @@ class Line4NothingOfTheWorkingFolder(Repo):
         # the hook sees the working folder's files where no `--repo` is given
         code, out, err, hits = self.audited(["--check"], self.repo)
         self.assertIn(["open", self.live], hits)
+
+
+class Line5Surface(Repo):
+    """The usage lines, the help, the pages and the readme name the option; `describe`'s
+    reads are as they were."""
+
+    def test_the_help_and_the_pages(self):
+        p = self.run_tool("status", "--help")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        help_ = " ".join(p.stdout.decode("utf-8").split())
+        for words in ("[--json | --write] [--repo DIR]", "status --check [--json] [--repo DIR]",
+                      "in place of the working folder"):
+            self.assertIn(words, help_)
+        page = " ".join(doc("spec-status.md").split())
+        for words in ("agentik spec status --check [--json] [--repo DIR]",
+                      "`--repo DIR`, in either form, reads from `DIR` in place of the working "
+                      "folder", "`--check` beside `--repo` is allowed", "`--repo is given twice`",
+                      "`<DIR> is no folder`"):
+            self.assertIn(words, page)
+        part = section(doc("requirements-1.md"), "Revisions that wait: `status --check`")
+        self.assertIn("`agentik spec status --check [--json] [--repo DIR]`", part)
+        self.assertIn("with `--repo DIR` it is made from `DIR`", part)
+        with open(os.path.join(states_fixture.ROOT, "README.md"), encoding="utf-8") as fh:
+            readme = fh.read()
+        self.assertIn("`agentik spec status --check [--json] [--repo DIR]`", readme)
+
+    def test_describe_reads_are_as_they_were(self):
+        p = self.run_tool("describe", "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads(p.stdout)["reads"], [
+            {"kind": "doctor", "name": "doctor", "argv": ["doctor", "--json"]},
+            {"kind": "status", "name": "revisions", "argv": ["status", "--check", "--json"]}])
