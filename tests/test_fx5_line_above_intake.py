@@ -4,7 +4,7 @@ write after one. Such a line, which a hand edit or a damaged log can leave, woul
 stand as the line in force for every later change of its id.
 
 Every run of the tool is a child process in a temp git checkout with a temp home and the
-user's git configuration switched off, over the `desk` fixture; the test of a writer at work
+user's git configuration switched off, over the `desk` fixture; the test of a concurrent writer
 runs a reader in this process, with its reads patched.
 """
 
@@ -168,7 +168,7 @@ class TheStatus(Loans):
         self.assertNotIn(b"allocation log", p.stderr)
 
 
-class AWriterAtWork(Loans):
+class AConcurrentWriter(Loans):
     """A reader's reads patched: after its first read of the two logs, revision 2 is taken in
     and a line is written at it, before its second read."""
 
