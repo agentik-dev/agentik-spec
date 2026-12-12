@@ -120,6 +120,30 @@ class TheFixture(Holder):
         self.assertEqual((p.returncode, p.stdout), (2, b""))
         self.assertIn(b"is not empty", p.stderr)
 
+    def test_the_script_switches_off_the_users_git_configuration(self):
+        template = os.path.join(self.tmp, "template")
+        os.makedirs(template)
+        with open(os.path.join(template, "MARKER-OF-THE-USER-TEMPLATE"), "w") as fh:
+            fh.write("a file of the user's git template\n")
+        home = os.path.join(self.tmp, "user-home")
+        os.makedirs(home)
+        with open(os.path.join(home, ".gitconfig"), "w") as fh:
+            fh.write("[init]\n\ttemplateDir = %s\n" % template)
+        env = dict(self.env, HOME=home)
+        del env["GIT_CONFIG_GLOBAL"], env["GIT_CONFIG_NOSYSTEM"]
+        p = subprocess.run(["git", "init", "-q", os.path.join(self.tmp, "plain")], env=env,
+                           stdin=subprocess.DEVNULL, timeout=30)
+        self.assertEqual(p.returncode, 0)
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "plain", ".git",
+                                                    "MARKER-OF-THE-USER-TEMPLATE")))
+        target = os.path.join(self.tmp, "made", "kettle-app")
+        p = subprocess.run(["/usr/bin/python3", os.path.join(ROOT, "tests", "convert_fixture.py"),
+                            target], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=90)
+        self.assertEqual((p.returncode, p.stderr), (0, b""), p.stdout)
+        for top, _dirs, files in os.walk(target):
+            self.assertNotIn("MARKER-OF-THE-USER-TEMPLATE", files, top)
+
 
 class ThePage(Holder):
     def test_the_page_holds_the_procedure_the_outcomes_the_table_and_the_never(self):

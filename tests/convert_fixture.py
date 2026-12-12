@@ -9,8 +9,11 @@ page's outputs are those of a folder named `kettle-app`:
 
     /usr/bin/python3 tests/convert_fixture.py /path/to/an/empty/folder/kettle-app
 
-The tool run is this repo's launcher, `plugin/bin/agentik-spec`. Exit 0 with the folder made,
-2 when the folder exists and is not empty, 1 when a step of the tool fails.
+The tool run is this repo's launcher, `plugin/bin/agentik-spec`. Run as a script, its children
+run with the user's git configuration switched off (`GIT_CONFIG_GLOBAL=/dev/null`,
+`GIT_CONFIG_NOSYSTEM=1`), so no template or setting of the user's reaches the checkout; the
+launcher still keeps its bytecode cache under HOME. Exit 0 with the folder made, 2 when the
+folder exists and is not empty, 1 when a step of the tool fails.
 """
 
 import os
@@ -92,7 +95,8 @@ def main(argv):
         sys.stderr.write("usage: convert_fixture.py <folder>\n")
         return 2
     try:
-        target = make(argv[0])
+        target = make(argv[0], env=dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null",
+                                        GIT_CONFIG_NOSYSTEM="1"))
     except FileExistsError as e:
         sys.stderr.write("convert_fixture: %s\n" % e)
         return 2
