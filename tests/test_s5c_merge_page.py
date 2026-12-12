@@ -164,6 +164,19 @@ class TheEdits(Example):
         self.assertEqual((states["R1.2"], states["R2.2"]), ("owed", "owed"))
         self.assertEqual(json.loads(p.stdout)["keys"][0]["proposals"], [])
 
+    def test_the_two_lines_in_a_draft_leave_both_proposals_open(self):
+        self.assertIn("until the intake of a revision whose `## Answered` holds its line takes "
+                      "that revision in; a line in a draft closes nothing.",
+                      " ".join(read(PAGE).split()))
+        self.place(edits(self.live()))
+        self.assertIn("\nstatus: draft\n", self.live())
+        self.assertEqual(self.tool(*LINT).returncode, 0)
+        p = self.tool("status", "seeds", "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        key = json.loads(p.stdout)["keys"][0]
+        self.assertEqual([x["id"] for x in key["proposals"]], ["P1", "P2"])
+        self.assertEqual(key["closed"], [])
+
     def test_a_dropped_answer_line_is_refused_by_nothing_and_leaves_its_proposal_open(self):
         text = edits(self.live()).replace("- P2: taken as R2.2\n", "")
         self.place(text)

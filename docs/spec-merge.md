@@ -1,8 +1,9 @@
 # Answering proposals: the `merge` skill
 
 The execution side sends a requirement back to the product side as a proposal
-([spec-proposals.md](spec-proposals.md)), which `status` lists as open until a line under
-`## Answered` of a new revision of the requirements file answers it. The skill `merge` puts
+([spec-proposals.md](spec-proposals.md)), which `status` lists as open until the intake of a
+revision whose `## Answered` holds its line takes that revision in; a line in a draft closes
+nothing. The skill `merge` puts
 every open proposal of a key to a person on the product side in one batch, writes each answer
 into the live file `requirements/<key>.md`, checks the file with the lint, and takes it in when
 the person says it is ready. A session runs it through the file `plugin/skills/merge/SKILL.md` of
