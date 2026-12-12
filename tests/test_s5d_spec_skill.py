@@ -33,6 +33,14 @@ NEVER = ("A test cites a statement and never a requirement's id.",
 DISAGREE = ("stop that part of the work and tell your coordinator: the statement's id or the "
             "requirement's id, what the code does, and why. The coordinator raises the proposal "
             "to the product side")
+PROVEN = "What is proven, and what a requirement waits for"
+LINT = ("`agentik spec trace --lint` checks each tag in the forms above, under the names the "
+        "store's front matter sets, one `path:line: sentence` a problem, exit 1 on a problem: a "
+        "tag that cites no statement is one. A tag in any other form, such as `@Spec-2.1`, "
+        "`@spec2.1`, a bare `@R1.2` or `@spec-2.1` where `SPEC.md` renames the tag, is passed "
+        "over in silence, so the lint's silence does not show that a citation is read: after you "
+        "write a tag, run `agentik spec trace` and see the test's `path:line` under the "
+        "statement it cites.")
 READS = {"log", "trace", "status", "statements", "render"}
 WRITES = ("intake", "allocation", "raise", "propose", "accept", "reject", "adopt", "milestone",
           "install-cli")
@@ -120,6 +128,9 @@ class TheText(unittest.TestCase):
         self.assertIn("by a tag on its feature, rule, scenario or examples table", text)
         self.assertIn("Those are all the tags.", text)
 
+    def test_the_lint_bullet_says_what_the_lint_passes_over_and_what_to_run_after(self):
+        self.assertIn(LINT, bullets(read(SKILL), PROVEN))
+
     def test_each_page_and_heading_the_skill_names_is_there(self):
         text = flat()
         cited = CITED.findall(text)
@@ -196,6 +207,19 @@ FEATURE = """Feature: Diagnostics
     When nothing
     Then nothing
 """
+# A well-formed tag beside a mistyped one, `@Spec-2.2`, which no line of the lint names.
+TYPO = """Feature: Typo
+
+  @spec-2.1
+  Scenario: A dump
+    When an administrator requests a dump
+    Then the reply holds the dump
+
+  @Spec-2.2
+  Scenario: A log
+    When a dump is made
+    Then it is logged
+"""
 REPORT = [{"uri": "features/diag.feature", "name": "Diagnostics", "keyword": "Feature",
            "elements": [{"type": "scenario", "line": 4, "name": "A dump over the admin socket",
                          "keyword": "Scenario",
@@ -255,7 +279,8 @@ class TheCommandsRun(unittest.TestCase):
         with open(os.path.join(self.repo, rel), "w", encoding="utf-8") as fh:
             fh.write(text)
 
-    def test_each_command_line_of_the_skill_gives_what_the_skill_says(self):
+    def store(self):
+        """Records 1 and 2 accepted and committed: 2.1 rewords 1.1, 1.2 is retired."""
         self.write("requirements/bakery.md", states_fixture.text(1))
         self.ok("intake", "requirements/bakery.md")
         self.ok("propose", "--title", "Dumps", "--area", "Transport",
@@ -274,9 +299,12 @@ class TheCommandsRun(unittest.TestCase):
         self.ok("accept", "2", "--source", "the owner")
         self.git("add", "spec", "SPEC.md", ".claude")
         self.git("commit", "-qm", "three")
+
+    def test_each_command_line_of_the_skill_gives_what_the_skill_says(self):
+        self.store()
         spans = command_spans()
-        self.assertEqual(sorted(spans), sorted(EXPECTED))
-        for span in spans:
+        self.assertEqual(sorted(set(spans)), sorted(EXPECTED))
+        for span in sorted(set(spans)):
             code, lines = EXPECTED[span]
             with self.subTest(command=span):
                 p = self.run_cli(span[len("agentik spec "):].split())
@@ -289,6 +317,18 @@ class TheCommandsRun(unittest.TestCase):
         self.assertEqual(subprocess.run(["git", "-C", self.repo, "status", "--porcelain"],
                                         env=self.env, capture_output=True,
                                         timeout=30).stdout, b"")
+
+    def test_a_mistyped_tag_is_passed_over_by_the_lint_and_trace_reads_it_uncited(self):
+        self.store()
+        os.remove(os.path.join(self.repo, "features", "diag.feature"))
+        self.write("features/typo.feature", TYPO)
+        p = self.run_cli(["trace", "--lint"])
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, b"", b""))
+        p = self.run_cli(["trace"])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = p.stdout.decode("utf-8").split("\n")
+        self.assertIn("2.1   cited   features/typo.feature:4", out)
+        self.assertIn("2.2   uncited", out)
 
 
 class TheSurface(unittest.TestCase):
