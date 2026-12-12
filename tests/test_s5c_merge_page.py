@@ -133,8 +133,10 @@ class TheBatch(Example):
         for x in found:
             self.assertIn("Why: " + x["reason"], lines)
             self.assertIn("%s: " % x["id"], " ".join(items))
-        self.assertEqual([ln for ln in lines if ln.startswith("Recommended: ")][0][13:21],
-                         "take it;")
+        firsts = [ln for ln in lines if ln.startswith("a. ")]
+        self.assertEqual([ln.split(":", 1)[0] for ln in firsts],
+                         ["a. Take it (recommended)",
+                          "a. Take it as a new sentence (recommended)"])
 
 
 class TheEdits(Example):

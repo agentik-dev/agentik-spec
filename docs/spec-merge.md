@@ -34,6 +34,11 @@ proposal recommends reading the sentence as it stands now first, since the propo
 against an older wording. A proposal with no proposed sentence recommends nothing: its answer is
 the person's.
 
+Where the session has no `AskUserQuestion`, it prints the batch as a numbered list and stops
+for the answers: each question numbered, its parts in the order above, its choices lettered
+`a.`, `b.`, `c.`, the recommended one first and marked `(recommended)` with its reason, as the
+worked example shows it. The choices follow from what the proposal holds, whatever its kind.
+
 Each block the session puts to the person (the batch, a second batch that asks for the words a
 choice needs, the question of the group a new sentence goes in, the file's difference, the
 question on ready and the report) goes once through the suite's plain-language skill, for a
@@ -88,7 +93,10 @@ Then, once for the whole batch, `revision:` is set to one above the last revisio
 `status:` stays `draft`. The lint runs with the intake log and the proposals log:
 `agentik spec lint requirements/<key>.md --history requirements/<key>/intake.jsonl --proposals requirements/<key>/proposals.jsonl`.
 Its last line reads `reqlint: requirements/<key>.md: ok, ...` where it passes; each other line
-is a finding, which the session mends and runs the lint again. Then it shows the person the
+is a finding. A line `<file>:<line>: warning: <rule>: <message>` is a warning, and the last line
+then ends `<n> warned`: a warning does not fail the lint. The session tells the person of each
+warning and never rewords a sentence the person took word for word to end one; each other
+finding it mends, and runs the lint again. Then it shows the person the
 file's difference.
 
 ## Ready
@@ -122,13 +130,15 @@ batch:
    Why: R1.2 does not say whether a seed marked as out stays in the list members see.
    R1.2 now:      When a seed's count reaches zero, the app shall mark the seed as out.
    R1.2 proposed: When a seed's count reaches zero, the app shall mark the seed as out and keep it in the list members see.
-   Choices: take it, write my own, decline.
-   Recommended: take it; the proposed sentence keeps R1.2 and says what the question asks.
+   a. Take it (recommended): the proposed sentence keeps R1.2 and says what the question asks.
+   b. Write my own.
+   c. Decline.
 2. P2: behaviour the app has that no requirement names, found by the conversion.
    Why: The app already sends the volunteers the seeds that are out at the end of each week, and no requirement names it.
    Proposed new sentence: When a week ends, the app shall send the volunteers the list of seeds that are out.
-   Choices: take it as a new sentence, answer, decline.
-   Recommended: take it as a new sentence; the app already does it.
+   a. Take it as a new sentence (recommended): the app already does it.
+   b. Answer.
+   c. Decline.
 ```
 
 The person answers, as the scripted person of

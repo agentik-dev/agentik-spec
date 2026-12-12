@@ -67,12 +67,19 @@ class TheTable(unittest.TestCase):
     def test_the_examples_batch_offers_its_rows_choices(self):
         found = dict(((k, i, p), c) for k, i, p, c in rows())
         batch = [ln.strip() for ln in blocks("A worked example", PAGE)[1]]
-        offered = [ln for ln in batch if ln.startswith("Choices: ")]
-        for line, key in zip(offered, (("question", "one", "a sentence"),
-                                       ("uncovered", "none", "a sentence"))):
+        lettered, current = [], None
+        for line in batch:
+            if line[:1].isdigit():
+                current = []
+                lettered.append(current)
+            elif line[:3] in ("a. ", "b. ", "c. "):
+                current.append(line[3:].split(" (recommended)")[0].rstrip(".").lower())
+        self.assertEqual(len(lettered), 2)
+        for line, key in zip(lettered, (("question", "one", "a sentence"),
+                                        ("uncovered", "none", "a sentence"))):
             with self.subTest(key=key):
                 want = [c for c in found[key].values() if c not in ("refused", "not offered")]
-                self.assertEqual(line, "Choices: %s." % ", ".join(want))
+                self.assertEqual(line, want)
 
 
 class TheLint(Example):

@@ -37,7 +37,8 @@ READY = "Where they say ready, set `status: ready`, run step 6's lint once more,
 RENDER = ("render it once through the `respeak` skill (`respeak:respeak` in a session's list of "
           "skills),")
 PROFILE = "with the reader named as the product side (its audience profile `product`)"
-NO_RENDER = ("Where that skill is not installed, say so once and write every block yourself: "
+NO_RENDER = ("Where that skill is not installed, say so once, to the person at the head of the "
+             "first block, and write every block yourself: "
              "short plain sentences, the person's own words for their product, no id without its "
              "sentence.")
 EVERY = ("Before you put a block to the person (the batch, the second batch that asks for words, "
@@ -47,8 +48,14 @@ STEP_8 = ("owed means the builders of the product have still to say how the prod
           "the frozen copy, this revision's file kept as it is now for the product's builders to "
           "read,", "the logs, the list of the revisions taken in and the list of the proposals "
           "with their answers,")
-NO_ASK = ("Where the session has no `AskUserQuestion`, print the batch as a numbered list, as the "
-          "page's worked example shows it, and stop for the answers.")
+NO_ASK = ("Where the session has no `AskUserQuestion`, print the batch as a numbered list and "
+          "stop for the answers: each question numbered, its parts in step 2's order, its choices "
+          "lettered `a.`, `b.`, `c.`, the recommended one first and marked `(recommended)` with "
+          "its reason.")
+WHATEVER = "they follow from what the proposal holds, whatever its kind:"
+WARNING = ("A line `<file>:<line>: warning: <rule>: <message>` is a warning, and the last line "
+           "then ends `<n> warned`: a warning does not fail the lint. Tell the person of each "
+           "warning, and never reword a sentence the person took word for word to end one.")
 NO_ANSWER = ("A result that holds no answer, as one that ran out of time, is no answer: the "
              "proposal stays open.")
 SHAPES = (("it names an id and proposes a sentence", ("one", "a sentence")),
@@ -90,6 +97,7 @@ class TheText(unittest.TestCase):
     def test_the_skill_holds_the_batchs_rules_by_fixed_words(self):
         text = flat()
         for words in (ONE_BATCH, ONCE, READY, RENDER, PROFILE, NO_RENDER, NO_ASK, NO_ANSWER,
+                      WHATEVER, WARNING,
                       "Ask through `AskUserQuestion`: one question a proposal, its choices as "
                       "the options, the recommended one first and marked as recommended."):
             with self.subTest(words=words[:40]):
@@ -215,3 +223,23 @@ class TheSurface(unittest.TestCase):
                 self.assertIsNone(NOT_BUILT.search(" ".join(read(path).split())))
         self.assertIsNotNone(NOT_BUILT.search("a skill that puts the open proposals to a "
                                               "person"))
+
+
+class TheWarning(Example):
+    def test_a_taken_sentence_that_warns_passes_the_lint_in_the_skills_words(self):
+        self.assertEqual(flat().count(WARNING), 1)
+        warns = "When a member takes a packet, the app shall lower that seed's count by some packets."
+        p = self.tool("raise", "seeds", "--kind", "question", "--against", "R1.1", "--from",
+                      "conversion", "--reason", "R1.1 does not say how many.", "--proposed", warns)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        text = edits(self.live())
+        old = [ln for ln in text.split("\n") if ln.startswith("- R1.1: ")][0]
+        self.place(text.replace(old, "- R1.1: " + warns, 1) + "- P3: taken\n")
+        p = self.tool(*run_form("agentik spec lint <file> --history <log> --proposals "
+                                "<proposals>", **TheForms.NAMES))
+        self.assertEqual((p.returncode, p.stderr), (0, b""), p.stdout)
+        lines = p.stdout.decode("utf-8").split("\n")[:-1]
+        self.assertEqual(len(lines), 2, lines)
+        self.assertRegex(lines[0], r"^requirements/seeds\.md:[0-9]+: warning: vague: ")
+        self.assertTrue(lines[1].startswith("reqlint: requirements/seeds.md: ok, "), lines[1])
+        self.assertTrue(lines[1].endswith(" 1 warned"), lines[1])

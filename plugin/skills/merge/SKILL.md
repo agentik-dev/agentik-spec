@@ -42,14 +42,16 @@ Put every open proposal in one batch, never one at a time. Before you put a bloc
 person (the batch, the second batch that asks for words, the question of the group, the file's
 difference, the question on ready and the report), render it once through the `respeak` skill
 (`respeak:respeak` in a session's list of skills), with the reader named as the product side (its
-audience profile `product`). Where that skill is not installed, say so once and write every block
-yourself: short plain sentences, the person's own words for their product, no id without its
+audience profile `product`). Where that skill is not installed, say so once, to the person at
+the head of the first block, and write every block yourself: short plain sentences, the person's own words for their product, no id without its
 sentence.
 
 Ask through `AskUserQuestion`: one question a proposal, its choices as the options, the
 recommended one first and marked as recommended. It takes at most four questions a call: pass
 the calls back to back in one turn. Where the session has no `AskUserQuestion`, print the batch
-as a numbered list, as the page's worked example shows it, and stop for the answers. A result
+as a numbered list and stop for the answers: each question numbered, its parts in step 2's
+order, its choices lettered `a.`, `b.`, `c.`, the recommended one first and marked
+`(recommended)` with its reason. A result
 that holds no answer, as one that ran out of time, is no answer: the proposal stays open.
 
 ## The steps
@@ -63,7 +65,8 @@ that holds no answer, as one that ran out of time, is no answer: the proposal st
 2. **Write the batch.** One question for each open proposal. Say what was asked for and why, in
    plain words, from its reason. Show the sentence as it stands and, where one is proposed, the
    proposed sentence, side by side. Offer the choices its shape allows, from the table of
-   `docs/spec-merge.md`, "The choices by kind":
+   `docs/spec-merge.md`, "The choices by kind"; they follow from what the proposal holds,
+   whatever its kind:
    - it names an id and proposes a sentence: take it, write my own, decline;
    - it names no id and proposes a sentence: take it as a new sentence, answer, decline;
    - it proposes no sentence: answer, decline.
@@ -93,9 +96,12 @@ that holds no answer, as one that ran out of time, is no answer: the proposal st
    that step 1 read, the last taken in; where the file holds that number already, leave it. Set
    `status: draft` and keep it while you work.
 6. **Check.** Run `agentik spec lint <file> --history <log> --proposals <proposals>`. It passes
-   where its last line reads `reqlint: <file>: ok, ...`; each other line is a finding. Mend the
-   form yourself and run it again until it passes; ask the person only where a fix would change
-   what they chose. Then show the person the file's difference: each line you took out and each
+   where its last line reads `reqlint: <file>: ok, ...`; each other line is a finding. A line
+   `<file>:<line>: warning: <rule>: <message>` is a warning, and the last line then ends
+   `<n> warned`: a warning does not fail the lint. Tell the person of each warning, and never
+   reword a sentence the person took word for word to end one. Mend each other finding yourself
+   and run the lint again until it passes; ask the person only where a fix would change what they
+   chose. Then show the person the file's difference: each line you took out and each
    line you put in.
 7. **Ready.** Ask the person whether the file is ready. Where they say no, go back to the step
    they name. Where they say ready, set `status: ready`, run step 6's lint once more, then run
