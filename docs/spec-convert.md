@@ -38,8 +38,10 @@ holds it.
    `propose` prints the draft's number and ends `; its number is provisional until accept or
    reject logs it`. Then the line of each id the draft serves:
    `agentik spec allocation <key> <id>... --to <repo>/<N.K>`, named by the draft's own ids. These
-   lines read `suspect` in `status` until `accept`, and are written again where `accept` gives the
-   record another number.
+   lines read `suspect` in `status` until `accept`. Where `accept` refuses with
+   `spec record N: one number names ...`, a merge brought in a record of the draft's number:
+   `agentik spec propose --renumber N` gives the draft the next number, and its lines are
+   written again with it.
 4. **A choice of mechanism**: a real one met on the way is drafted as an ADR with
    `agentik decisions propose`, and the session stops there for the owner, leaves the lines of
    step 3 as they are and says so in its report; a reversible one is decided, and noted in the

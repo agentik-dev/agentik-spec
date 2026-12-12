@@ -72,7 +72,9 @@ key's proposals log; `1.1` is statement 1 of spec record 1, written `<repo>/1.1`
    provisional until accept or reject logs it`; an exit 1 names each sentence refused and writes
    nothing: mend it and run again. Then write each id's line with the draft's ids:
    `agentik spec allocation <key> <id> --to <repo>/<N.K>`. These lines read `suspect` in `status`
-   until `accept`; where `accept` gives the record another number, write them again with it.
+   until `accept`. Where `accept` refuses with `spec record N: one number names ...`, a merge
+   brought in a record of the draft's number: run `agentik spec propose --renumber N`, then
+   write the draft's lines again with its new number.
 4. **A choice of mechanism.** A real one, costly to undo, met on the way is drafted as an ADR
    with `agentik decisions propose` (its `--help` gives the form); then stop, leave the lines of
    step 3 as they are, and say so in your report with the draft for the owner. A reversible one
