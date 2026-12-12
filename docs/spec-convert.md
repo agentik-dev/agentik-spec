@@ -18,6 +18,9 @@ holds it.
 
 ## The procedure
 
+Where the area's statements are in more than one code repo of one records holder, each step takes
+the additions under [An area in more than one repo](#an-area-in-more-than-one-repo).
+
 1. **Read the delta.** `agentik spec status --check` lists each revision that waits; run the
    `agentik spec intake requirements/<key>.md` it names, which prints the delta. Where nothing
    waits, `agentik spec status <key>` gives each id's state, and the ids `owed` are the ones to
@@ -64,6 +67,34 @@ holds it.
    record caused in another.
 7. **Report**: `agentik spec status <key> --write`, then the ids converted, deferred and sent back,
    the ids passed over, and the statements that the check lists as `unallocated`.
+
+## An area in more than one repo
+
+The records holder of several code repos is one checkout, and one id may be met by statements of
+two of them. The session works in the checkout of one of them and names each other one with
+`--repo DIR`, its checkout.
+
+- **The lists.** Before step 1, one list for each repo of the area, the working one too, written
+  to a folder outside every checkout so that none gains an untracked file:
+  `agentik spec statements --json --all --proof --repo DIR > FILE`. A list is its repo's store as
+  it stood, so a repo's list is made again after each `accept` in it. With `--proof`, `STATUS.md`
+  gives each statement the proof a run in its own repo gives; a list without it reads `not read`.
+  Every list, `--statements FILE` once a repo, is given to each `status <key>` and each
+  `allocation --check`: a repo with no list reads `unread: <repo>/<N.K>, no list of <repo> given`,
+  and `status <key> --write` refuses.
+- **Step 2** reads another repo's statements with `agentik spec statements --json --repo DIR`.
+- **Step 3** drafts a record of another repo with
+  `agentik spec propose --repo DIR --title T --area A --statement S`, and renumbers it with
+  `agentik spec propose --renumber N --repo DIR`.
+- **Step 5**: the check, every list given, prints `not in force: <repo>/<N.K>, not in <repo>'s
+  list` for each statement of a draft, in whichever repo, until its accept.
+- **Step 6**: in another repo, `agentik spec accept N --preview --repo DIR` and
+  `agentik spec accept N --source S --repo DIR`. The allocation's line of an accept reads the
+  store of its own repo alone and names no statement of another. A list made before its repo's
+  accept still reads the new statements `not in force`; with each made again,
+  `agentik spec allocation --check`, every list given, gives no finding of the key.
+- **Step 7**: `agentik spec status <key> --write`, every list given, writes `STATUS.md`, whose row
+  of each id names its statements in each repo.
 
 ## The four outcomes of an id
 

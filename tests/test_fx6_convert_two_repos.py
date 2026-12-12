@@ -327,5 +327,28 @@ class TheWords(unittest.TestCase):
                 self.assertIn("`" + form + "`", text)
 
 
+class ThePage(unittest.TestCase):
+    def test_the_page_gives_the_same_forms_in_a_section_its_procedure_points_to(self):
+        with open(os.path.join(ROOT, "docs", "spec-convert.md"), encoding="utf-8") as fh:
+            page = fh.read()
+        lines = page.split("\n")
+        self.assertLess(lines.index("## The procedure"),
+                        lines.index("## An area in more than one repo"),
+                        lines.index("## The four outcomes of an id"))
+        text = flat(page)
+        self.assertIn("[An area in more than one repo](#an-area-in-more-than-one-repo)", text)
+        for form in (LIST, READ_OTHER, RENUMBER_OTHER, PREVIEW_OTHER,
+                     "agentik spec propose --repo DIR --title T --area A --statement S",
+                     "agentik spec accept N --source S --repo DIR",
+                     "agentik spec status <key> --write", "agentik spec allocation --check"):
+            with self.subTest(form=form):
+                self.assertIn("`" + form + "`", text)
+        for words in ("`--statements FILE` once a repo", "a repo's list is made again after "
+                      "each `accept` in it", "a list without it reads `not read`",
+                      "to a folder outside every checkout so that none gains an untracked file"):
+            with self.subTest(words=words):
+                self.assertIn(words, text)
+
+
 if __name__ == "__main__":
     unittest.main()
